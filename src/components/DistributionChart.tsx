@@ -225,13 +225,12 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
       {bars.some(bar => bar.tail) && <span className="distribution-tail">Beyond the listed strikes</span>}
       {curve && <span className="distribution-crowd-curve">Market curve</span>}
       {bands.length > 0 && <span className="distribution-band">Room inside bid and ask</span>}
-      {own && <span className="distribution-mine">Your shape</span>}
+      {own && <span className="distribution-mine">Your shape{onMine && <button type="button" onClick={() => onMine(null)}>Reset</button>}</span>}
       {/* A tail with no curve to shape it has no bar, so its share is stated here instead of dropped. */}
       {ranges.filter(range => (range.lower === null || range.upper === null) && !bars.some(bar => bar.range === range))
         .map(range => <span key={range.tierId}>{describe(range)}</span>)}
     </div>
     {onMine && (fit || mine) && <div className="chart-tools">
-      {mine && <button type="button" onClick={() => onMine(null)}>Back to the market&apos;s shape</button>}
       {shape && <span className="hint"><span className="touch-only">Hold, then drag </span><span className="mouse-only">Drag the chart </span>to draw your shape. Up widens, down narrows.</span>}
       {own?.widest && Math.abs(own.widest.mine - own.widest.market) >= .005 && <span aria-live="polite">Biggest difference: {own.widest.range.label}. Market {percent(own.widest.market)}, you {percent(own.widest.mine)}.</span>}
     </div>}
