@@ -83,6 +83,8 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
     const index = ranges.indexOf(bar.range), densities = [bar.density, ...band.map(side => side[index] / (bar.to - bar.from))]
     return [{ bar, lowest: Math.min(...densities), highest: Math.max(...densities) }]
   }) : []
+  // The user's shape starts as the market's: the first drag or arrow key makes it theirs, with nothing to switch on.
+  const shape = onMine ? mine ?? fit : null
   // The user's curve may stand up to twice as tall as the market before it runs off the top.
   const peak = Math.max(marketPeak, ...bands.map(item => item.highest), Math.min(marketPeak * 2, ...(own ? [Math.max(...own.line.map(bucket => bucket.density))] : [0])))
   const span = high - low
@@ -127,13 +129,13 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
         <span>chance it ends <button type="button" onClick={() => setBelow(!below)}>{below ? 'below' : 'at or above'}</button> {formatPrice(edge)}</span>
         {own?.above && <span className="chart-ask-mine">You say <b>{percent(below ? 1 - own.above(edge, 1) : own.above(edge, 1))}</b></span>}
       </p>
-      <svg ref={element} className="chart" data-editing={mine ? 'true' : undefined} viewBox={`0 0 ${width} ${HEIGHT}`} role="img" aria-label="Probability distribution of the price at expiry" tabIndex={0} aria-describedby={descriptionId}
+      <svg ref={element} className="chart" data-editing={shape ? 'true' : undefined} viewBox={`0 0 ${width} ${HEIGHT}`} role="img" aria-label="Probability distribution of the price at expiry" tabIndex={0} aria-describedby={descriptionId}
         onPointerLeave={event => { if (event.pointerType === 'mouse') setCallout(false) }}
         onPointerDown={event => {
           selectAt(event.clientX)
-          if (!mine || !own || !onMine || event.button !== 0) return
+          if (!shape || event.button !== 0) return
           event.currentTarget.setPointerCapture(event.pointerId)
-          drag.current = { x: event.clientX, y: event.clientY, width: event.currentTarget.getBoundingClientRect().width, moved: false, from: mine, median: priceCurve(mine).quantile(.5) }
+          drag.current = { x: event.clientX, y: event.clientY, width: event.currentTarget.getBoundingClientRect().width, moved: false, from: shape, median: priceCurve(shape).quantile(.5) }
         }}
         onPointerMove={event => {
           const start = drag.current
@@ -148,17 +150,17 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
         onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} onLostPointerCapture={() => { drag.current = null }}
         onKeyDown={event => {
           // Metalog's keys while a shape is drawn: arrows move it, Shift or up and down change its spread.
-          if (mine && onMine && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+          if (shape && onMine && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
             event.preventDefault()
             const up = ['ArrowUp', 'ArrowRight'].includes(event.key)
-            return onMine(event.shiftKey || ['ArrowUp', 'ArrowDown'].includes(event.key) ? reshape(mine, 1, up ? 1.05 : 1 / 1.05) : reshape(mine, up ? 1.015 : 1 / 1.015, 1))
+            return onMine(event.shiftKey || ['ArrowUp', 'ArrowDown'].includes(event.key) ? reshape(shape, 1, up ? 1.05 : 1 / 1.05) : reshape(shape, up ? 1.015 : 1 / 1.015, 1))
           }
           if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
           event.preventDefault()
           const step = event.key === 'ArrowLeft' ? -1 : 1
           setEdgeAt(curve ? ask(edge + span * .015 * step) : edges[Math.min(edges.length - 1, Math.max(0, edges.indexOf(edge) + step))])
         }}>
-        <desc id={descriptionId}>Bars show the chance of each price range divided by its width; the line is a smooth curve through them. The dashed bars at either end are the tails beyond the listed strikes. Point at a price, or use the arrow keys, to ask the chance of ending at or above it.{mine ? ' Drag your shape to move it, up to widen and down to narrow. Arrow keys move it; Shift and arrow keys change its spread.' : ''}</desc>
+        <desc id={descriptionId}>Bars show the chance of each price range divided by its width; the line is a smooth curve through them. The dashed bars at either end are the tails beyond the listed strikes. Point at a price to ask the chance of ending at or above it.{shape ? ' Drag to draw your own shape: sideways to move it, up to widen, down to narrow. Arrow keys move it; Shift and arrow keys change its spread.' : ' The arrow keys move the price asked.'}</desc>
         <defs><pattern id={dots} width="7" height="7" patternUnits="userSpaceOnUse">
           <circle cx="2" cy="2" r="1.7" className="dot-a" /><circle cx="5.5" cy="5" r="1.5" className="dot-b" /><circle cx="5" cy="1.5" r=".9" className="dot-c" />
         </pattern></defs>
@@ -213,9 +215,8 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
         .map(range => <span key={range.tierId}>{describe(range)}</span>)}
     </div>
     {onMine && (fit || mine) && <div className="chart-tools">
-      {mine
-        ? <><button type="button" onClick={() => onMine(null)}>Remove your shape</button><span className="hint">Drag to move it. Drag up to widen, down to narrow.</span></>
-        : <button type="button" onClick={() => onMine(fit)}>Draw your shape</button>}
+      {mine && <button type="button" onClick={() => onMine(null)}>Back to the market&apos;s shape</button>}
+      {shape && <span className="hint">Drag the chart to draw your shape. Up widens, down narrows.</span>}
       {own?.widest && Math.abs(own.widest.mine - own.widest.market) >= .005 && <span aria-live="polite">Biggest difference: {own.widest.range.label}. Market {percent(own.widest.market)}, you {percent(own.widest.mine)}.</span>}
     </div>}
     <div className="distribution-selection" role="status" aria-label="Selected range">{selected ? describe(selected.range) : ''}</div>
