@@ -3,7 +3,7 @@
   color-scheme: light;
   /* Palette from Seurat, Parade de cirque (1888): gaslit orange over dusk ultramarine. */
   --ink: #2a2342; --muted: #6f5946; --line: #dcbf98; --paper: #f4e2c6; --surface: #fbf1e2; --sunk: #f1dcbc;
-  --accent: #c2531a; --cta: #b24a14; --blue: #33407f; --lamp: #ffe7a0;
+  --accent: #c2531a; --cta: #b24a14; --blue: #33407f; --lamp: #ffe7a0; --win: #4f7a3a; --lose: #a72828;
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
 }
 * { box-sizing: border-box; border-radius: 0; }
@@ -110,7 +110,7 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
   .chart-layout[data-side] .trade-view { max-width: none; }
 }
 /* The trade behind a drawn shape: the stake, take or rest, what the orders win or lose at each price, and the button. */
-.trade { --win: #4f7a3a; --lose: #a72828; margin-block: 6px 16px; }
+.trade { margin-block: 6px 16px; }
 .trade-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; font-size: 15px; }
 .trade-row .hint { margin: 0; }
 /* The stake and how to trade share a line; what that means sits under them. */
@@ -144,8 +144,8 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .trade-row > button:enabled:hover { background: var(--ink); border-color: var(--ink); }
 .trade-row > button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 .trade-refused { margin: 14px 0 0; font-size: 15px; }
-.trade .quiet { font: inherit; font-weight: 600; color: var(--ink); background: none; border: 1px solid var(--ink); padding: 8px 16px; cursor: pointer; }
-.trade .quiet:hover { background: var(--ink); color: var(--surface); }
+:is(.trade, .positions) .quiet { font: inherit; font-weight: 600; color: var(--ink); background: none; border: 1px solid var(--ink); padding: 8px 16px; cursor: pointer; }
+:is(.trade, .positions) .quiet:hover { background: var(--ink); color: var(--surface); }
 /* The one number in the panel that follows the book. Fixed-width digits, so it changes without moving anything. */
 .trade-live { flex-basis: 100%; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .trade-row > button { font-variant-numeric: tabular-nums; }
@@ -200,7 +200,10 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 }
 
 /* The cover: the title, the tagline, then every asset's odds for one date, three to a row. */
-body:has(.cover) .site-header { display: none; }
+/* The cover's own title stands in for the wordmark; the header keeps its links. */
+body:has(.cover) .site-header { border-bottom: 0; min-height: 56px; }
+body:has(.cover) .wordmark { visibility: hidden; }
+body:has(.cover) main { padding-top: 0; }
 .cover h1 { font-size: clamp(56px, 11vw, 132px); line-height: .95; letter-spacing: -.03em; margin-bottom: 10px; }
 .cover h1::first-letter { color: var(--accent); }
 .cover-tagline { font: italic 400 clamp(20px, 2.6vw, 32px)/1.2 var(--serif); color: var(--muted); margin-bottom: clamp(36px, 6vw, 72px); }
@@ -237,3 +240,26 @@ body:has(.cover) .site-header { display: none; }
 .ghost-pick { border-bottom: 2px dotted var(--muted); padding-right: .55em; }
 .cover-grid > li, .cover-date, .cover-absent, .market, main > h1 { animation: arrive .45s ease both; }
 @media (prefers-reduced-motion: reduce) { .ghost::after { animation: none; } .cover-grid > li, .cover-date, .cover-absent, .market, main > h1 { animation: none; } }
+
+/* Your positions: each trade a ruled ledger in the order list's style, with its totals and Close in the heading row. */
+.site-link { font-size: 14px; color: var(--ink); text-underline-offset: 3px; }
+.site-link:hover { color: var(--accent); }
+.cta { font: inherit; font-weight: 600; color: var(--surface); background: var(--cta); border: 1px solid var(--cta); padding: 11px 24px; cursor: pointer; }
+.cta:hover { background: var(--ink); border-color: var(--ink); } .cta:disabled { opacity: .6; cursor: default; }
+.positions { max-width: 920px; font-variant-numeric: tabular-nums; }
+.positions section { margin-top: 34px; animation: arrive .45s ease both; }
+.positions header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 22px; font-size: 14px; color: var(--muted); }
+.positions h2 { font: 600 24px/1.2 var(--serif); letter-spacing: -.01em; margin: 0 auto 0 0; color: var(--ink); }
+.positions h2 a { color: inherit; text-underline-offset: 4px; text-decoration-style: dotted; }
+.positions header b { color: var(--ink); font-weight: 650; }
+.positions .profit { color: var(--win) !important; } .positions .loss { color: var(--lose) !important; }
+.positions-confirm { display: inline-flex; gap: 8px; }
+.positions-note { margin: 8px 0 0; font-size: 14px; }
+.positions .quiet:disabled { opacity: .5; cursor: default; }
+.positions table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+.positions th { padding: 4px 0; font-size: 12px; font-weight: 400; color: var(--muted); text-align: left; border-bottom: 1px solid var(--ink); }
+.positions td { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.positions :is(th, td):nth-child(n + 2) { text-align: right; }
+.positions td .quiet { padding: 4px 12px; font-size: 13px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 640px) { .positions :is(th, td):nth-child(3), .positions :is(th, td):nth-child(4) { display: none; } }

@@ -117,5 +117,8 @@ Nothing is signed or sent. The page turns the drawn shape and the amount into th
 - [x] Account layer and testnet walk script
 - [x] Send button with connect, deposit and result states, behind the flag
 - [x] Funded throwaway key walked on testnet 2026-12-04: account found by `manager_id`, trading key allowed (numeric scope codes, options only), a two-leg Take filled whole by quote request (0.1 ETH call spread, paid $1.93 with fees), a Rest order posted; positions and open order confirmed on the account
-- [ ] Browser flow with a wallet on testnet
-- [ ] Fee, positions list and closing
+- [x] Browser flow on testnet 2026-12-04, driven with a stand-in wallet that signs with the throwaway key: a four-order $100 Take filled from the page ("Done. You paid $94.52."). A real browser wallet and the "Add funds" prompt are still untried.
+- [x] "Your positions" page (`/positions`, linked in the header where trading is on): each asset and date as one trade with its orders, worth and profit; Close asks for one quote for the reverse of every order, shows what you get, and fills on confirm; resting orders listed with Cancel. Checked on testnet in the page: cancel, quote ("Close and get $0.39"), close, funds updated.
+- [x] Resting orders are signed to last until the option settles (the SDK default was five minutes).
+- [ ] Fee 2.5% (jango), needs our Derive referral code
+- [ ] jango: real wallet on testnet at port 3022, then one small mainnet trade before the flag goes on

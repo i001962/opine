@@ -107,28 +107,43 @@ export async function tradingClient(owner: DeriveClient, signer: Signer, store: 
 export type OrderLeg = { instrument: string; side: 'buy' | 'sell'; amount: number; price: number }
 const text = (value: number) => value.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 8 })
 
+export type Quote = { rfqId: string; cost: number; fee: number; quote: object; maxFee: string }
+const legsAsked = (legs: readonly OrderLeg[]) => legs.map(leg => ({ instrumentName: leg.instrument, amount: text(leg.amount), direction: leg.side }))
+
 /**
- * Take: every leg in one request for quotes, filled whole or not at all, for no more than `ceiling` in total.
- * Waits a short while for a market maker to answer. Returns what was paid, or says that nobody quoted in time.
+ * Asks market makers to price every leg as one package, and waits a short while for the best answer. `cost` is what
+ * the package costs (negative when it pays you), before `fee`. Null when nobody quoted in time. An unanswered or
+ * unwanted request should be withdrawn with `withdraw`.
  */
-export async function take(client: DeriveClient, subaccountId: number, legs: readonly OrderLeg[], ceiling: number, waitMs = 12_000): Promise<{ filled: true; cost: number; fee: number } | { filled: false; why: string }> {
-  const asked = legs.map(leg => ({ instrumentName: leg.instrument, amount: text(leg.amount), direction: leg.side }))
-  const rfq = await client.rfq.sendRfq({ subaccountId, legs: asked, label: 'opine', maxTotalCost: ceiling.toFixed(2) })
-  try {
-    for (const until = Date.now() + waitMs; Date.now() < until; await new Promise(resolve => setTimeout(resolve, 1_000))) {
-      const best = await client.rfq.getBestQuote({ subaccountId, rfqId: rfq.rfq_id, direction: 'buy', legs: asked })
-      if (!best.best_quote) continue
-      if (!best.is_valid) return { filled: false, why: best.invalid_reason ?? 'Derive would not accept this trade.' }
-      const cost = Number(best.estimated_total_cost), fee = Number(best.estimated_fee)
-      if (!(cost + fee <= ceiling)) continue
-      await client.rfq.executeQuote({ subaccountId, quote: best.best_quote, maxFee: best.suggested_max_fee, enableTakerProtection: true, label: 'opine' })
-      return { filled: true, cost, fee }
-    }
-    return { filled: false, why: 'No market maker quoted this within your limit.' }
-  } finally {
-    // An unfilled request is withdrawn; a filled one is already closed and the cancel is refused.
-    await client.rfq.cancelRfq({ subaccountId, rfqId: rfq.rfq_id }).catch(() => {})
+export async function ask(client: DeriveClient, subaccountId: number, legs: readonly OrderLeg[], ceiling?: number, waitMs = 12_000): Promise<Quote | { refused: string } | null> {
+  const asked = legsAsked(legs)
+  const rfq = await client.rfq.sendRfq({ subaccountId, legs: asked, label: 'opine', ...(ceiling === undefined ? {} : { maxTotalCost: ceiling.toFixed(2) }) })
+  for (const until = Date.now() + waitMs; Date.now() < until; await new Promise(resolve => setTimeout(resolve, 1_000))) {
+    const best = await client.rfq.getBestQuote({ subaccountId, rfqId: rfq.rfq_id, direction: 'buy', legs: asked })
+    if (!best.best_quote) continue
+    if (!best.is_valid) { await withdraw(client, subaccountId, rfq.rfq_id); return { refused: best.invalid_reason ?? 'Derive would not accept this trade.' } }
+    const cost = Number(best.estimated_total_cost), fee = Number(best.estimated_fee)
+    if (ceiling !== undefined && !(cost + fee <= ceiling)) continue
+    return { rfqId: rfq.rfq_id, cost, fee, quote: best.best_quote, maxFee: best.suggested_max_fee }
   }
+  await withdraw(client, subaccountId, rfq.rfq_id)
+  return null
+}
+
+export const withdraw = (client: DeriveClient, subaccountId: number, rfqId: string) => client.rfq.cancelRfq({ subaccountId, rfqId }).then(() => {}, () => {})
+
+/** Fills a quote from `ask`: every leg, or nothing. */
+export async function fill(client: DeriveClient, subaccountId: number, quote: Quote): Promise<void> {
+  await client.rfq.executeQuote({ subaccountId, quote: quote.quote as never, maxFee: quote.maxFee, enableTakerProtection: true, label: 'opine' })
+}
+
+/** Take: every leg in one request, filled whole or not at all, for no more than `ceiling` in total. */
+export async function take(client: DeriveClient, subaccountId: number, legs: readonly OrderLeg[], ceiling: number): Promise<{ filled: true; cost: number; fee: number } | { filled: false; why: string }> {
+  const quote = await ask(client, subaccountId, legs, ceiling)
+  if (!quote) return { filled: false, why: 'No market maker quoted this within your limit.' }
+  if ('refused' in quote) return { filled: false, why: quote.refused }
+  await fill(client, subaccountId, quote)
+  return { filled: true, cost: quote.cost, fee: quote.fee }
 }
 
 /** Rest: each leg posted on the book at its own price, to wait. Returns how many Derive accepted, and the first refusal. */
@@ -137,11 +152,47 @@ export async function rest(client: DeriveClient, subaccountId: number, legs: rea
   for (const leg of legs) {
     try {
       await client.orders.place({ subaccountId, instrumentName: leg.instrument, direction: leg.side, amount: text(leg.amount),
-        limitPrice: leg.price.toFixed(Math.max(0, Math.ceil(-Math.log10(tick)))), orderType: 'limit', timeInForce: 'post_only', label: 'opine' })
+        limitPrice: leg.price.toFixed(Math.max(0, Math.ceil(-Math.log10(tick)))), orderType: 'limit', timeInForce: 'post_only', label: 'opine',
+        // Derive cancels an order when its signature expires, and the SDK's default is five minutes. A resting order waits until its option settles.
+        signatureExpirySec: settles(leg.instrument) })
       posted++
     } catch (error) {
       return { posted, refused: errorText(error) }
     }
   }
   return { posted }
+}
+
+/** When an option settles, in seconds: 08:00 UTC on the date in its name (ETH-20261218-1500-C). */
+export function settles(instrument: string): number {
+  const date = instrument.split('-')[1] ?? ''
+  return Date.UTC(Number(date.slice(0, 4)), Number(date.slice(4, 6)) - 1, Number(date.slice(6, 8)), 8) / 1000
+}
+
+export type Position = { instrument: string; amount: number; paid: number; mark: number; value: number; profit: number }
+export type Resting = { id: string; instrument: string; side: 'buy' | 'sell'; amount: number; filled: number; price: number }
+export type Holding = { subaccountId: number; usdc: number; positions: Position[]; orders: Resting[] }
+
+/** Everything the owner holds on Derive: per account, its USDC, its option positions and its orders waiting on the book. */
+export async function holdings(client: DeriveClient, owner: string): Promise<Holding[]> {
+  type Wire = {
+    collaterals?: { asset_name: string; amount: string }[]
+    positions?: { instrument_type: string; instrument_name: string; amount: string; average_price: string; mark_price: string; mark_value: string; unrealized_pnl: string }[]
+    open_orders?: { order_id: string; instrument_name: string; direction: 'buy' | 'sell'; amount: string; filled_amount: string; limit_price: string }[]
+  }
+  const { subaccount_ids: ids } = await call<{ subaccount_ids: number[] }>(client, 'private/get_subaccounts', { wallet: owner })
+  return Promise.all(ids.map(async subaccountId => {
+    const account = await call<Wire>(client, 'private/get_subaccount', { subaccount_id: subaccountId })
+    return {
+      subaccountId, usdc: Number(account.collaterals?.find(item => item.asset_name === 'USDC')?.amount ?? 0),
+      positions: (account.positions ?? []).filter(item => item.instrument_type === 'option' && Number(item.amount) !== 0).map(item => ({
+        instrument: item.instrument_name, amount: Number(item.amount), paid: Number(item.average_price), mark: Number(item.mark_price), value: Number(item.mark_value), profit: Number(item.unrealized_pnl) })),
+      orders: (account.open_orders ?? []).map(item => ({ id: item.order_id, instrument: item.instrument_name, side: item.direction, amount: Number(item.amount), filled: Number(item.filled_amount), price: Number(item.limit_price) })),
+    }
+  }))
+}
+
+/** Takes an order off the book. */
+export async function cancel(client: DeriveClient, subaccountId: number, order: Resting): Promise<void> {
+  await client.orders.cancel({ subaccountId, orderId: order.id, instrumentName: order.instrument })
 }

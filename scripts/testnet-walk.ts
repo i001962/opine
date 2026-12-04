@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { Wallet } from 'ethers'
 import { NETWORK } from '../src/lib/derive-wire'
-import { NO_ACCOUNT, accountFor, depositAddress, errorCode, errorText, ownerClient, rest, take, tradingClient, type Signer } from '../src/lib/account'
+import { NO_ACCOUNT, ask, cancel, fill, holdings, accountFor, depositAddress, errorCode, errorText, ownerClient, rest, take, tradingClient, type Signer } from '../src/lib/account'
 
 if (NETWORK !== 'testnet') throw new Error('Set NEXT_PUBLIC_DERIVE_NETWORK=testnet: this script never runs against mainnet.')
 const wallet = new Wallet(readFileSync(process.argv[2], 'utf8').trim()), asset = process.argv[3] ?? 'ETH'
@@ -36,4 +36,19 @@ console.log('spread', low, high)
 const legs = [{ instrument: low.name, side: 'buy' as const, amount: 0.1, price: low.ask }, { instrument: high.name, side: 'sell' as const, amount: 0.1, price: high.bid }]
 console.log('take', await take(trader, account.subaccountId, legs, 0.1 * (high.strike - low.strike)).catch(error => `refused: ${errorText(error)}`))
 console.log('rest', await rest(trader, account.subaccountId, [{ instrument: low.name, side: 'buy', amount: 0.1, price: Math.max(0.1, Math.floor(low.bid * 5) / 10) }], 0.1))
+
+// With `close` as the last argument, what the positions page does: read what is held, close each trade whole through one quote, take resting orders off.
+if (!process.argv.includes('close')) process.exit(0)
+const before = await holdings(owner, wallet.address)
+console.log('held', JSON.stringify(before))
+for (const held of before) {
+  for (const order of held.orders) await cancel(trader, held.subaccountId, order)
+  if (!held.positions.length) continue
+  const quote = await ask(trader, held.subaccountId, held.positions.map(leg => ({ instrument: leg.instrument, side: leg.amount > 0 ? 'sell' as const : 'buy' as const, amount: Math.abs(leg.amount), price: leg.mark })))
+  console.log('close quote', quote && ('refused' in quote ? quote : { cost: quote.cost, fee: quote.fee }))
+  if (quote && !('refused' in quote)) await fill(trader, held.subaccountId, quote)
+}
+// Derive shows a fill or a cancel on the account a moment later.
+await new Promise(resolve => setTimeout(resolve, 4_000))
+console.log('after', JSON.stringify(await holdings(owner, wallet.address)))
 process.exit(0)
