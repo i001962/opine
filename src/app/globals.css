@@ -135,6 +135,8 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 @media (max-width: 640px) { .trade-row > button { width: 100%; } }
 .trade-row > button:disabled { background: none; color: var(--muted); border-color: var(--line); cursor: default; }
 .trade-idle { margin-top: 16px; }
+.trade-deposit code { display: block; margin: 4px 0 8px; font-size: 12.5px; color: var(--ink); overflow-wrap: anywhere; }
+.trade-row > button:disabled { max-width: 100%; }
 .trade-unknown { color: var(--muted) !important; }
 .trade-row > button:enabled:hover { background: var(--ink); border-color: var(--ink); }
 .trade-row > button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
@@ -161,6 +163,9 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .trade-chart line, .trade-chart polyline { vector-effect: non-scaling-stroke; }
 .trade-chart pattern.win { fill: var(--win); fill-opacity: .55; } .trade-chart pattern.lose { fill: var(--lose); fill-opacity: .5; }
 .trade-zero { stroke: #b98a5a; } .trade-now { stroke: var(--accent); stroke-width: 1.5; }
+.trade-chart { touch-action: pan-y; cursor: crosshair; }
+.trade-probe line { stroke: var(--ink); stroke-opacity: .45; } .trade-probe circle { fill: var(--blue); stroke: var(--surface); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.trade-where .profit { color: var(--win); } .trade-where .loss { color: var(--lose); }
 .trade-line { fill: none; stroke: var(--blue); stroke-width: 2.4; stroke-linejoin: round; }
 .trade-orders { font-size: 14px; margin-block: 8px 14px; }
 .trade-orders summary { cursor: pointer; width: fit-content; padding-block: 6px; }

@@ -1,5 +1,7 @@
 'use client'
 
+import { TRADING } from '@/lib/derive-wire'
+import { Execute } from './Execute'
 import { useId, useState } from 'react'
 import { Pick } from './Pick'
 import { SLIPPAGE, type Prepared, type Refusal } from '@/domain/orders'
@@ -41,6 +43,8 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
 }) {
   const clip = `pnl${useId().replace(/\W/g, '')}`
   const [pressed, setPressed] = useState(false)
+  // The price under the pointer on the profit drawing, to read the outcome there.
+  const [probe, setProbe] = useState<number | null>(null)
   const ready = prepared && 'legs' in prepared ? prepared : null
   // A Take is sent with this ceiling on its total cost: the quote plus the allowed slip. The loss cannot pass it.
   const limit = ready ? ready.cost * (1 + SLIPPAGE) : 0
@@ -77,6 +81,9 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
       const area = `${x(low)},${y(0)} ${line} ${x(high)},${y(0)}`
       const regions = ready.regions.map(region => region.from === null ? `below ${formatPrice(region.to!)}` : region.to === null ? `above ${formatPrice(region.from)}`
         : `${formatPrice(region.from)} to ${formatPrice(region.to)}`).join(', ')
+      // What is sent is exactly the prepared orders. A new quote starts the sending afresh.
+      const sendingLegs = ready.legs.map(leg => ({ instrument: leg.option.name, side: leg.side, amount: leg.amount, price: leg.price }))
+      const asset = ready.legs[0]?.option.name.split('-')[0] ?? '', sending = `${mode}|${sendingLegs.map(leg => `${leg.instrument}${leg.side}${leg.amount}`).join()}`
       return <>
         <div className="trade-view">
         <dl className="trade-stats">
@@ -84,6 +91,12 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
           <div><dt>Max profit</dt><dd className="profit">{Number.isFinite(ready.maxProfit) ? round(ready.maxProfit) : 'No limit'}</dd></div>
         </dl>
         <svg className="trade-chart" viewBox={`0 0 ${width} ${PANEL}`} role="img"
+          onPointerMove={event => {
+            const bounds = event.currentTarget.getBoundingClientRect()
+            const across = ((event.clientX - bounds.left) / bounds.width * width - left) / (width - left - right)
+            setProbe(low + Math.min(1, Math.max(0, across)) * (high - low))
+          }}
+          onPointerLeave={() => setProbe(null)}
           aria-label={`Profit or loss by price at expiry: lose up to ${round(ready.maxLoss)}, win ${Number.isFinite(ready.maxProfit) ? `up to ${round(ready.maxProfit)}` : 'without limit'}`}>
           <defs>
             <clipPath id={`${clip}a`}><rect x="0" y="0" width={width} height={y(0)} /></clipPath>
@@ -98,12 +111,17 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
           <line className="trade-zero" x1={left} x2={width - right} y1={y(0)} y2={y(0)} />
           {now !== undefined && now > low && now < high && <line className="trade-now" x1={x(now)} x2={x(now)} y1={top} y2={bottom} />}
           <polyline className="trade-line" points={line} />
+          {probe !== null && <g className="trade-probe" pointerEvents="none">
+            <line x1={x(probe)} x2={x(probe)} y1={top} y2={bottom} />
+            <circle cx={x(probe)} cy={y(ready.pnl(probe))} r="7" />
+          </g>}
           <text x={left + 6} y={top + 20}>{round(ceiling)}{ceiling < Math.max(...values) || !Number.isFinite(ready.maxProfit) ? ' or more' : ''}</text>
           <text x={left + 6} y={y(0) - 6}>$0</text>
           {/* The loss is stated above; its label is drawn only where it has room under the zero line. */}
           {bottom - y(0) > 28 && <text x={left + 6} y={bottom - 5}>{round(floor)}</text>}
         </svg>
-        <p className="trade-where">Profit if it ends <b>{regions || 'nowhere'}</b></p>
+        <p className="trade-where" aria-live="off">{probe === null ? <>Profit if it ends <b>{regions || 'nowhere'}</b></>
+          : <>At {formatPrice(probe)} you {ready.pnl(probe) >= 0 ? 'make' : 'lose'} <b className={ready.pnl(probe) >= 0 ? 'profit' : 'loss'}>{round(Math.abs(ready.pnl(probe)))}</b></>}</p>
         </div>
         <details className="trade-orders">
           <summary>{ready.legs.length} order{ready.legs.length === 1 ? '' : 's'}, {dollars(ready.fees)} in fees</summary>
@@ -118,12 +136,17 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
           </table>
         </details>
         {mode === 'rest' ? <div className="trade-row">
-          <button type="button" onClick={() => setPressed(true)}>Post {ready.legs.length} resting order{ready.legs.length === 1 ? '' : 's'}</button>
-          {pressed && <span role="status">Trading is not connected yet. Nothing was sent.</span>}
+          {TRADING ? <Execute key={sending} label={`Post ${ready.legs.length} resting order${ready.legs.length === 1 ? '' : 's'}`} asset={asset} mode="rest" legs={sendingLegs} needs={ready.maxLoss} ceiling={ready.maxLoss} tick={tick} /> : <>
+            <button type="button" onClick={() => setPressed(true)}>Post {ready.legs.length} resting order{ready.legs.length === 1 ? '' : 's'}</button>
+            {pressed && <span role="status">Trading is not connected yet. Nothing was sent.</span>}
+          </>}
         </div> : live != null && live <= limit ? <div className="trade-row">
           {/* One price: what these orders cost this second. The line under it is the promise that goes with it. */}
-          <button type="button" onClick={() => setPressed(true)}>Take now for {dollars(live)}</button>
-          <span className="trade-live" role={pressed ? 'status' : undefined}>{pressed ? 'Trading is not connected yet. Nothing was sent.' : <>The price moves with the market. You never pay more than <b>{dollars(limit)}</b>.</>}</span>
+          {TRADING ? <Execute key={sending} label={`Take now for ${dollars(live)}`} asset={asset} mode="take" legs={sendingLegs} needs={limit} ceiling={limit} tick={tick}
+            note={<span className="trade-live">The price moves with the market. You never pay more than <b>{dollars(limit)}</b>.</span>} /> : <>
+            <button type="button" onClick={() => setPressed(true)}>Take now for {dollars(live)}</button>
+            <span className="trade-live" role={pressed ? 'status' : undefined}>{pressed ? 'Trading is not connected yet. Nothing was sent.' : <>The price moves with the market. You never pay more than <b>{dollars(limit)}</b>.</>}</span>
+          </>}
         </div> : <div className="trade-row">
           <button type="button" className="quiet" onClick={() => { setPressed(false); onRequote() }}>Update prices</button>
           <span role="status">{live == null ? 'The book has thinned out under these orders.' : `The book moved past your ${dollars(limit)} limit.`}</span>

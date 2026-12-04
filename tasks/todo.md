@@ -104,3 +104,18 @@ Nothing is signed or sent. The page turns the drawn shape and the amount into th
 - [x] Refactor: `plotOf` and `densityLine` in `ranges.ts`
 - [x] `Cover`, `MiniChart`, request pacing, styles
 - [x] `npm run check`, browser pass
+
+# Placing orders (started 2026-12-04)
+
+- **Objective:** The final button sends the prepared orders from the person's own wallet and Derive account. Take fills whole or not at all within the stated ceiling; Rest posts the buy-only orders on the book.
+- **System fit:** Prepared action (the order list, unchanged) → authority (the owner's wallet signs a login and a 30-day trade-only key held in the browser; no server holds keys or funds) → execution (`src/lib/account.ts` over Derive's socket) → display (`Execute.tsx` in the trade panel). Off unless `NEXT_PUBLIC_TRADING=1`.
+- **Reuse:** Ported from the earlier app at tag `opine-v1` (login, deposit address, session key), minus Privy (jango: direct wallet, self custody). Take uses Derive's quote requests with `max_total_cost`, so several legs fill as one.
+- **Evidence:** Derive's public margin simulator needs no collateral beyond cost for a buy 1, sell 2, buy 1 call structure under standard margin. Accounts are per market group (BTC and ETH share one, HYPE has its own, and so on), so deposits are per group. On testnet a throwaway key gets as far as the deposit address.
+- **Unknowns:** whether market makers answer small multi-leg quote requests; the shape of `private/get_subaccount` (the `manager_id` match is unverified); fee wiring (needs a Derive referral code).
+- **Verification:** `scripts/testnet-walk.ts` end to end with a funded throwaway key, then the browser flow with a real wallet on testnet, then one small mainnet trade by jango before the flag goes on in production.
+
+- [x] Account layer and testnet walk script
+- [x] Send button with connect, deposit and result states, behind the flag
+- [ ] Fund the throwaway key (needs Sepolia ETH) and run the walk through a fill
+- [ ] Browser flow with a wallet on testnet
+- [ ] Fee, positions list and closing

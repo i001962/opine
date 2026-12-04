@@ -1,8 +1,8 @@
 import type { Specs } from '@/domain/orders'
-import { parseExpiries, parseSpecs, slim, type Expiry, type Instrument, type Tickers } from './derive-wire'
+import { DERIVE_API, parseExpiries, parseSpecs, slim, type Expiry, type Instrument, type Tickers } from './derive-wire'
 
 /** Server-side reads of Derive's public API. Derive sends no CORS allow-origin, so the browser cannot make these. */
-const API = process.env.DERIVE_API_URL ?? 'https://api.derive.xyz/v3'
+const API = process.env.DERIVE_API_URL ?? DERIVE_API
 
 // Derive allows 25 public requests per 5 s per IP. This process keeps to 20: a cold cover needs about 35 reads, and the
 // later ones wait their turn instead of failing.

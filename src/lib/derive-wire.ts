@@ -2,7 +2,13 @@ import type { Chain } from '@/domain/implied'
 import type { BookOption, Specs } from '@/domain/orders'
 
 /** Derive's wire format, shared by the server's reads and the browser's socket. No network code here. */
-export const DERIVE_WS = 'wss://api.derive.xyz/v3/ws'
+/** Which Derive this build talks to, for prices and for orders alike. Orders are sent only where TRADING is on. */
+export const NETWORK = process.env.NEXT_PUBLIC_DERIVE_NETWORK === 'testnet' ? 'testnet' as const : 'mainnet' as const
+export const TRADING = process.env.NEXT_PUBLIC_TRADING === '1'
+export const CHAIN_LABEL = NETWORK === 'mainnet' ? 'Ethereum' : 'Sepolia'
+const HOST = NETWORK === 'testnet' ? 'testnet.api.derive.xyz' : 'api.derive.xyz'
+export const DERIVE_API = `https://${HOST}/v3`
+export const DERIVE_WS = `wss://${HOST}/v3/ws`
 const YEAR_MS = 365 * 24 * 60 * 60 * 1000
 
 /** `date` is Derive's YYYYMMDD expiry code; `at` is the settlement time in unix seconds. */
