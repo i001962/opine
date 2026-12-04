@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { costNow, decompose, prepare, SLIPPAGE, volAtPrice, type BookOption, type Knot } from '@/domain/orders'
 import { impliedDistribution, normalCdf, sharesWithBids, type OptionQuote } from '@/domain/implied'
-import { CURVE_TOLERANCE, curveFromShares, fitShares, lean, movedShareAtOrAbove, peak, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
+import { CURVE_TOLERANCE, curveFromShares, fitShares, lean, movedShareAtOrAbove, peak, tilt, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
 import { parseChain, parseExpiries } from '@/lib/derive-wire'
 
 const flat = (strikes: number[], iv: number): OptionQuote[] => strikes.map(strike => ({ strike, type: 'C', bidIv: iv - .01, askIv: iv + .01, markIv: iv }))
@@ -150,6 +150,15 @@ describe('a live Derive chain (ETH, 25 Dec 2026, read 2026-12-04)', () => {
     expect(left.quantile(.1)).toBeCloseTo(before.quantile(.1) * .8, 6)
     expect(left.quantile(.9)).toBeCloseTo(before.quantile(.9), 6)
     expect(lean(fit, 'left', 50)).toBeNull()
+  })
+
+  it('stretches the curve toward one side and leaves the far side where it was', () => {
+    const fit = fitShares(result.ranges, result.shares)!, before = priceCurve(fit), after = priceCurve(tilt(fit, 'left', .97)!)
+    expect(after.quantile(.5)).toBeCloseTo(before.quantile(.5) * .97, 6)
+    expect(after.quantile(.9)).toBeCloseTo(before.quantile(.9), 6)
+    expect(after.quantile(.1)).toBeCloseTo(before.quantile(.1) * .97 * .97, 6)
+    expect(priceCurve(tilt(fit, 'right', 1.03)!).quantile(.1)).toBeCloseTo(before.quantile(.1), 6)
+    expect(tilt(fit, 'left', 3)).toBeNull()
   })
 
   it('sharpens the middle and leaves the median and the 10% and 90% prices where they were', () => {

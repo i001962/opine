@@ -100,6 +100,16 @@ export function lean(fit: Coefficients, side: 'left' | 'right', times: number): 
   try { return validateCoefficients(next) } catch { return null }
 }
 
+/**
+ * A curve stretched toward one side: its median is multiplied by `times` and that side's tail moves twice as far,
+ * while the other side's 10% or 90% price stays where it is. The metalog's first two terms: the centre moves and the
+ * width pays for it. Null if the result is not a valid curve.
+ */
+export function tilt(fit: Coefficients, side: 'left' | 'right', times: number): Coefficients | null {
+  const shift = Math.log(times), wider = (side === 'left' ? -shift : shift) / Math.log(9)
+  try { return validateCoefficients(fit.map((value, index) => index === 0 ? value + shift : index === 1 ? value + wider : value)) } catch { return null }
+}
+
 /** The chance of ending within 1% of a price: how high the curve stands there. */
 export function shareNear(fit: Coefficients, price: number): number {
   const curve = priceCurve(fit)
