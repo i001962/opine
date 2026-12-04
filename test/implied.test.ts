@@ -339,7 +339,7 @@ describe('prepared orders', () => {
 describe('copy', () => {
   it('has no middots in source or docs', () => {
     const files = ['src', 'docs', 'README.md', 'AGENTS.md'].flatMap(path => statSync(path).isDirectory()
-      ? readdirSync(path, { recursive: true, encoding: 'utf8' }).map(name => `${path}/${name}`).filter(name => statSync(name).isFile()) : [path])
+      ? readdirSync(path, { recursive: true, encoding: 'utf8' }).map(name => `${path}/${name}`).filter(name => statSync(name).isFile() && !name.endsWith('.png')) : [path])
     expect(files.filter(file => readFileSync(file, 'utf8').includes('\u00b7'))).toEqual([])
   })
 })
