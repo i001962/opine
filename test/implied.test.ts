@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { costNow, decompose, prepare, SLIPPAGE, volAtPrice, type BookOption, type Knot } from '@/domain/orders'
-import { impliedDistribution, normalCdf, sharesWithBids, type OptionQuote } from '@/domain/implied'
+import { byOrderliness, impliedDistribution, normalCdf, sharesWithBids, type OptionQuote } from '@/domain/implied'
 import { CURVE_TOLERANCE, curveFromShares, fitShares, lean, movedShareAtOrAbove, peak, tilt, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
 import { parseChain, parseExpiries } from '@/lib/derive-wire'
 
@@ -315,3 +315,11 @@ describe('parseExpiries', () => {
       .toEqual([{ date: '20261211', at: 200 }, { date: '20261225', at: 300 }])
   })
 })
+
+it('orders the better quoted, less repaired book first, then the tighter one', () => {
+  const book = (quoted: number, repaired: number, gap: number) => ({ ranges: [], shares: [], strikes: 10, quoted, repaired, slack: { below: gap, above: gap } })
+  expect(byOrderliness(book(9, 0, .05), book(9, 3, .01))).toBeLessThan(0)
+  expect(byOrderliness(book(4, 0, .01), book(8, 0, .05))).toBeGreaterThan(0)
+  expect(byOrderliness(book(8, 0, .01), book(8, 0, .05))).toBeLessThan(0)
+})
+

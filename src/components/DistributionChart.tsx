@@ -167,7 +167,7 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
 
   // On a wide screen the trade sits beside the chart. Its column is there before a shape is drawn, so the chart
   // does not change width under the hand when the first drag begins.
-  return <div className="chart-layout" data-side={onMine && (fit || mine) ? 'true' : undefined}>
+  return <div className="chart-layout" data-side={onMine ? 'true' : undefined}>
     <div className="chart-main">
     <div className="chart-frame">
       <svg ref={element} className="chart" data-editing={shape ? 'true' : undefined} data-held={held ? 'true' : undefined} viewBox={`0 0 ${width} ${HEIGHT}`} role="img" aria-label="Probability distribution of the price at expiry" tabIndex={0} aria-describedby={descriptionId}
@@ -288,9 +288,10 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
     </div>
     {children}
     </div>
-    {onMine && (fit || mine) && <div className="chart-side">
+    {/* The column stays when a live read leaves the market without a curve: a vanished panel explains nothing. */}
+    {onMine && <div className="chart-side">
       <h2>Make your move</h2>
-      <p className="hint"><span className="touch-only">Hold and drag</span><span className="mouse-only">Drag</span> on the chart</p>
+      <p className="hint">{shape ? <><span className="touch-only">Hold and drag</span><span className="mouse-only">Drag</span> on the chart</> : 'This book is too uneven to draw a shape on right now.'}</p>
       {mine && trade && <Trade prepared={trade.prepared} live={live} onRequote={() => setAsked(asked + 1)} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
       tick={specs?.tick ?? .01} x={x} width={width} left={LEFT} right={RIGHT} low={low} high={high} now={now} />}
     </div>}

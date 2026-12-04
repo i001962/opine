@@ -1,6 +1,6 @@
 import Link from 'next/link'
-import { impliedDistribution } from '@/domain/implied'
-import { formatPrice } from '@/domain/ranges'
+import { byOrderliness, impliedDistribution } from '@/domain/implied'
+import { fitShares, formatPrice } from '@/domain/ranges'
 import { listAssets, readAsset, readTickers } from '@/lib/derive'
 import { fullDay, parseChain, type Expiry } from '@/lib/derive-wire'
 import { MiniChart } from './MiniChart'
@@ -26,12 +26,14 @@ async function load(wanted?: string) {
 
   const cards = await Promise.all(listed.filter(item => item.expiries.some(each => each.date === expiry.date)).map(async ({ asset }) => {
     try {
-      const chain = parseChain(await readTickers(asset, expiry), expiry.at), { ranges, shares } = impliedDistribution(chain)
-      return { asset, ranges, shares, spot: chain.spot || undefined }
+      const chain = parseChain(await readTickers(asset, expiry), expiry.at), implied = impliedDistribution(chain)
+      return { asset, implied, smooth: !!fitShares(implied.ranges, implied.shares), spot: chain.spot || undefined }
     } catch (error) {
       return { asset, error: message(error) }
     }
   }))
+  // The most orderly books lead: those a smooth curve fits, best quoted first. Unreadable ones go last.
+  cards.sort((a, b) => !a.implied || !b.implied ? Number(!a.implied) - Number(!b.implied) : Number(b.smooth) - Number(a.smooth) || byOrderliness(a.implied, b.implied))
   return { choices, expiry, cards, absent: listed.filter(item => !item.expiries.some(each => each.date === expiry.date)) }
 }
 
@@ -48,7 +50,7 @@ export async function Cover({ wanted }: { wanted?: string }) {
       {cards.map(card => <li key={card.asset}>
         <Link className="cover-card" href={`/?asset=${card.asset}&expiry=${expiry.date}`}>
           <span className="cover-card-head"><b>{card.asset}</b>{card.spot !== undefined && <span>Now {formatPrice(card.spot)}</span>}</span>
-          {card.ranges ? <MiniChart id={`mini-${card.asset}`} ranges={card.ranges} shares={card.shares} now={card.spot} /> : <span className="cover-card-error">{card.error}</span>}
+          {card.implied ? <MiniChart id={`mini-${card.asset}`} ranges={card.implied.ranges} shares={card.implied.shares} now={card.spot} /> : <span className="cover-card-error">{card.error}</span>}
         </Link>
       </li>)}
     </ul>

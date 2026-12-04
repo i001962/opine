@@ -29,6 +29,15 @@ export type Implied = {
 const TAIL = 0.005
 
 /**
+ * Orders markets from the most orderly book to the least: more strikes quoted on both sides and fewer that had to be
+ * repaired first, then the tighter gap between bids and asks. Negative when `a` is the more orderly.
+ */
+export function byOrderliness(a: Implied, b: Implied): number {
+  const sound = (item: Implied) => (item.quoted - item.repaired) / item.strikes
+  return sound(b) - sound(a) || (a.slack.below + a.slack.above) - (b.slack.below + b.slack.above)
+}
+
+/**
  * The distribution option prices imply (Breeden-Litzenberger): the chance of ending above a strike is minus the slope
  * of the call price across strikes. With a vol per strike that is N(d2) − F * n(d1) * √T * dσ/dK, in forward terms.
  * `keep` pins the outermost strikes shown to an earlier result's range edges, so a live chart's axis holds still.
