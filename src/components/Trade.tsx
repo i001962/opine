@@ -105,9 +105,9 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
           <button type="button" onClick={() => setPressed(true)}>Post {ready.legs.length} resting order{ready.legs.length === 1 ? '' : 's'}</button>
           {pressed && <span role="status">Trading is not connected yet. Nothing was sent.</span>}
         </div> : live != null && live <= limit ? <div className="trade-row">
-          <button type="button" onClick={() => setPressed(true)}>Take now, at most {dollars(limit)}</button>
-          {pressed ? <span role="status">Trading is not connected yet. Nothing was sent.</span>
-            : <span className="trade-live">On the book right now: <b>{dollars(live)}</b></span>}
+          {/* One price: what these orders cost this second. The line under it is the promise that goes with it. */}
+          <button type="button" onClick={() => setPressed(true)}>Take now for {dollars(live)}</button>
+          <span className="trade-live" role={pressed ? 'status' : undefined}>{pressed ? 'Trading is not connected yet. Nothing was sent.' : <>The price moves with the market. You never pay more than <b>{dollars(limit)}</b>.</>}</span>
         </div> : <div className="trade-row">
           <button type="button" className="quiet" onClick={() => { setPressed(false); onRequote() }}>Update prices</button>
           <span role="status">{live == null ? 'The book has thinned out under these orders.' : `The book moved past your ${dollars(limit)} limit.`}</span>
