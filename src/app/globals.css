@@ -37,6 +37,8 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 /* Asset and date are chosen in the question itself: each word is a button in the headline's type that opens a menu of
    links (see Pick in Market.tsx). */
 .pick { position: relative; display: inline-block; white-space: nowrap; }
+/* A hair of room after a headline's choice, so the question mark does not crowd the underlined word. */
+:is(h1, h2) .pick { margin-right: .1em; }
 .pick > button { font: inherit; letter-spacing: inherit; color: inherit; margin: 0; cursor: pointer; border: 0; border-bottom: 2px dotted var(--muted);
   padding: 0; background: none; }
 .pick > button:hover, .pick > button[aria-expanded="true"] { border-bottom-color: var(--accent); }
