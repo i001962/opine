@@ -192,7 +192,10 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
   const steps = (path: { lower: number; upper: number; density: number }[]) =>
     path.map((bucket, index) => `${index ? 'L' : 'M'}${x(bucket.lower)},${y(Math.min(bucket.density, peak))} L${x(bucket.upper)},${y(Math.min(bucket.density, peak))}`).join(' ')
 
-  return <>
+  // On a wide screen the trade sits beside the chart. Its column is there before a shape is drawn, so the chart
+  // does not change width under the hand when the first drag begins.
+  return <div className="chart-layout" data-side={onMine && (fit || mine) ? 'true' : undefined}>
+    <div className="chart-main">
     <div className="chart-frame">
       <svg ref={element} className="chart" data-editing={shape ? 'true' : undefined} data-held={held ? 'true' : undefined} viewBox={`0 0 ${width} ${HEIGHT}`} role="img" aria-label="Probability distribution of the price at expiry" tabIndex={0} aria-describedby={descriptionId}
         onPointerDown={event => {
@@ -309,10 +312,11 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
       {ranges.filter(range => (range.lower === null || range.upper === null) && !bars.some(bar => bar.range === range))
         .map(range => <span key={range.tierId}>{describe(range)}</span>)}
     </div>
-    {onMine && (fit || mine) && <div className="chart-tools">
+    </div>
+    {onMine && (fit || mine) && <div className="chart-side">
       {shape && !mine && <span className="hint"><span className="touch-only">Hold and drag</span><span className="mouse-only">Drag</span> the chart to draw your own shape.</span>}
-    </div>}
-    {mine && onMine && trade && <Trade prepared={trade.prepared} live={live} onRequote={() => setAsked(asked + 1)} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
+      {mine && trade && <Trade prepared={trade.prepared} live={live} onRequote={() => setAsked(asked + 1)} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
       tick={specs?.tick ?? .01} x={x} width={width} left={LEFT} right={RIGHT} low={low} high={high} now={now} />}
-  </>
+    </div>}
+  </div>
 }

@@ -88,6 +88,12 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .distribution-mine button:hover { color: var(--accent); }
 .distribution-mine button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .chart-tools .hint { margin: 0; }
+/* Wide screens: the chart on the left, the trade in a column on its right. Narrow ones: one under the other. */
+@media (min-width: 1000px) {
+  .chart-layout[data-side] { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 32px; align-items: start; }
+  .chart-layout[data-side] .trade { margin-top: 0; }
+  .chart-layout[data-side] .trade-view { max-width: none; }
+}
 /* The trade behind a drawn shape: the stake, take or rest, what the orders win or lose at each price, and the button. */
 .trade { --win: #4f7a3a; --lose: #a72828; margin-block: 6px 16px; }
 .trade-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; font-size: 15px; }
