@@ -1,4 +1,4 @@
-import { cdf, fitMetalog, quantile, type Coefficients } from './distribution'
+import { cdf, fitMetalog, quantile, validateCoefficients, type Coefficients } from './distribution'
 
 /** Range helpers from Metalog's `ranges.ts`, with prices in place of percentage changes. */
 export type RangeBin = {
@@ -87,6 +87,17 @@ export function reshape(fit: Coefficients, times: number, spread: number): Coeff
 export function movedShareAtOrAbove(ranges: readonly RangeBin[], shares: readonly number[], market: PriceCurve, mine: PriceCurve, price: number): number {
   const p = Math.min(1 - 1e-9, Math.max(1e-9, mine.cdf(price)))
   return smoothShareAtOrAbove(ranges, shares, market.cdf, market.quantile(p))
+}
+
+/**
+ * A curve with one tail pulled: the price that 90% of outcomes fall below (right) or 10% (left) is multiplied by
+ * `times`, while the median and the other tail's 10% or 90% price stay where they are. This is the metalog's third
+ * term, its lean, with enough of the second to hold the far side still. Null if the result is not a valid curve.
+ */
+export function lean(fit: Coefficients, side: 'left' | 'right', times: number): Coefficients | null {
+  const reach = Math.log(times) / Math.log(9)
+  const next = fit.map((value, index) => index === 1 ? value + (side === 'right' ? reach : -reach) / 2 : index === 2 ? value + reach / .8 : value)
+  try { return validateCoefficients(next) } catch { return null }
 }
 
 /** The coefficients behind `curveFromShares`. */

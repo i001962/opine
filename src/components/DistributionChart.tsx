@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Coefficients } from '@/domain/distribution'
 import { costNow, prepare, restLimit, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type Prepared, type Refusal, type Specs } from '@/domain/orders'
-import { binForOutcome, fitShares, formatPrice, movedShareAtOrAbove, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove, type RangeBin } from '@/domain/ranges'
+import { binForOutcome, fitShares, formatPrice, lean, movedShareAtOrAbove, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove, type RangeBin } from '@/domain/ranges'
 
 import { Trade } from './Trade'
 
@@ -32,7 +32,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
   forward?: number
   years?: number
 }) {
-  const drag = useRef<{ x: number; y: number; width: number; moved: boolean; armed: boolean; timer?: ReturnType<typeof setTimeout>; from: Coefficients; median: number } | null>(null)
+  const drag = useRef<{ x: number; y: number; width: number; moved: boolean; armed: boolean; timer?: ReturnType<typeof setTimeout>; from: Coefficients; median: number; grab: 'body' | 'left' | 'right'; at: number } | null>(null)
   // A finger must rest on the chart for a moment before it shapes the curve, so a swipe still scrolls the page.
   const HOLD_MS = 180
   const [held, setHeld] = useState(false)
@@ -213,7 +213,12 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
           selectAt(event.clientX)
           if (!shape || event.button !== 0) return
           const touch = event.pointerType === 'touch'
-          const start = { x: event.clientX, y: event.clientY, width: event.currentTarget.getBoundingClientRect().width, moved: false, armed: !touch,
+          // Where the curve is grabbed decides what moves: its middle moves the whole shape, an outer fifth pulls that tail alone.
+          const bounds = event.currentTarget.getBoundingClientRect()
+          const at = clamp(low + ((event.clientX - bounds.left) / bounds.width * width - plotLeft) / plotWidth * span)
+          const below = priceCurve(shape).cdf(at)
+          const grab = below < .2 ? 'left' as const : below > .8 ? 'right' as const : 'body' as const
+          const start = { x: event.clientX, y: event.clientY, grab, at, width: event.currentTarget.getBoundingClientRect().width, moved: false, armed: !touch,
             timer: touch ? setTimeout(() => { start.armed = true; setHeld(true); navigator.vibrate?.(8) }, HOLD_MS) : undefined, from: shape, median: priceCurve(shape).quantile(.5) }
           drag.current = start
           event.currentTarget.setPointerCapture(event.pointerId)
@@ -231,6 +236,11 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
           // Sideways moves the curve by the same distance on the price axis. Its peak follows the pointer: up makes it
           // taller and narrower, down flatter and wider.
           const moved = (event.clientX - start.x) / start.width * width / plotWidth * span
+          if (start.grab !== 'body') {
+            const pulled = lean(start.from, start.grab, Math.max(.2, 1 + moved / start.at))
+            if (pulled) onMine?.(pulled)
+            return
+          }
           move(start.from, Math.max(.05, 1 + moved / start.median), Math.exp(Math.max(-2, Math.min(2, (event.clientY - start.y) / 140))))
         }}
         onPointerUp={lift} onPointerCancel={lift} onLostPointerCapture={lift}
@@ -247,7 +257,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
           const step = event.key === 'ArrowLeft' ? -1 : 1
           setEdgeAt(curve ? ask(edge + span * .015 * step) : edges[Math.min(edges.length - 1, Math.max(0, edges.indexOf(edge) + step))])
         }}>
-        <desc id={descriptionId}>Bars show the chance of each price range divided by its width; the line is a smooth curve through them. The dashed bars at either end are the tails beyond the listed strikes. Point at a price to ask the chance of ending at or above it.{shape ? ' Drag to draw your own shape: sideways to move it, up to make it taller and narrower, down to make it flatter and wider. Pinch to narrow it or spread to widen it. The left and right arrows move it; up and down do the same as dragging.' : ' The arrow keys move the price asked.'}</desc>
+        <desc id={descriptionId}>Bars show the chance of each price range divided by its width; the line is a smooth curve through them. The dashed bars at either end are the tails beyond the listed strikes. Point at a price to ask the chance of ending at or above it.{shape ? ' Drag to draw your own shape: sideways to move it, up to make it taller and narrower, down to make it flatter and wider. Drag one of its tails sideways to pull that tail alone. Pinch to narrow it or spread to widen it. The left and right arrows move it; up and down do the same as dragging.' : ' The arrow keys move the price asked.'}</desc>
         <defs><pattern id={dots} width="7" height="7" patternUnits="userSpaceOnUse">
           <circle cx="2" cy="2" r="1.7" className="dot-a" /><circle cx="5.5" cy="5" r="1.5" className="dot-b" /><circle cx="5" cy="1.5" r=".9" className="dot-c" />
         </pattern></defs>
