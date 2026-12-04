@@ -274,6 +274,8 @@ export function prepare({ knots, book, specs, spot, amount, mode, limit }: {
     if (!end) return { refused: 'unpriced' }
     // The worst case of the orders as rounded, not their cost alone, is held to the amount.
     if (end.maxLoss > amount + 1e-9) { budget *= .99; continue }
+    // Orders that lose wherever the price ends (the spread between bids and asks ate the payoff) are not offered.
+    if (!(end.maxProfit > 0)) return { refused: 'unpriced' }
     return { legs, premium, fees, cost, ...end }
   }
   return { refused: 'unpriced' }

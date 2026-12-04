@@ -237,6 +237,8 @@ body:has(.cover) main { padding-top: 0; }
 /* The headline's words stand where its dropdowns will, underlined the same way. */
 .ghost-pick { border-bottom: 2px dotted var(--muted); }
 .cover-grid > li, .cover-date, .cover-absent, .market, main > h1 { animation: arrive .45s ease both; }
+/* An arriving block is its own layer, so the headline's menus are lifted over the blocks that follow it. */
+.cover-date, main > h1 { position: relative; z-index: 2; }
 @media (prefers-reduced-motion: reduce) { .ghost::after { animation: none; } .cover-grid > li, .cover-date, .cover-absent, .market, main > h1 { animation: none; } }
 
 /* Your positions: each trade a ruled ledger in the order list's style, with its totals and Close in the heading row. */

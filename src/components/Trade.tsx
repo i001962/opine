@@ -94,7 +94,7 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
         <div className="trade-view">
         <dl className="trade-stats">
           <div><dt>{mode === 'take' ? 'Max loss' : 'Max loss if all fill'}</dt><dd className="loss">{round(ready.maxLoss + slip)}</dd></div>
-          <div><dt>Max profit</dt><dd className="profit">{Number.isFinite(ready.maxProfit) ? round(ready.maxProfit) : 'No limit'}</dd></div>
+          <div><dt>Max profit</dt><dd className={ready.maxProfit < 0 ? 'loss' : 'profit'}>{Number.isFinite(ready.maxProfit) ? round(ready.maxProfit) : 'No limit'}</dd></div>
         </dl>
         <svg className="trade-chart" viewBox={`0 0 ${width} ${PANEL}`} role="img"
           onPointerMove={event => {

@@ -325,6 +325,12 @@ describe('prepared orders', () => {
     expect(best(again)).toBe(best(bump))
   })
 
+  it('refuses orders that lose wherever the price ends', () => {
+    // Asks far above bids: buying one call and selling the next costs more than the 100 between their strikes.
+    const wide = book.map(option => ({ ...option, ask: option.mark * 3, bid: option.mark * .2 }))
+    expect(prepare({ knots: [{ strike: 1000, value: 0 }, { strike: 1100, value: 1 }], book: wide, specs, spot: 1000, amount: 500, mode: 'take' })).toEqual({ refused: 'unpriced' })
+  })
+
   it('finds a break-even far past the last strike', () => {
     const deep: BookOption[] = [{ name: 'C200', strike: 200, type: 'C', bid: 799, ask: 801, bidSize: 1e6, askSize: 1e6, mark: 800, bidIv: 0, askIv: 0, markIv: 0 },
       { name: 'C300', strike: 300, type: 'C', bid: 699, ask: 701, bidSize: 1e6, askSize: 1e6, mark: 700, bidIv: 0, askIv: 0, markIv: 0 }]
