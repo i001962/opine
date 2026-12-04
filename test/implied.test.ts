@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { impliedDistribution, normalCdf, type OptionQuote } from '@/domain/implied'
 import { CURVE_TOLERANCE, curveFromShares, rangeEdges, shareAtOrAbove } from '@/domain/ranges'
@@ -31,6 +31,13 @@ describe('impliedDistribution', () => {
     for (const edge of rangeEdges(result.ranges)) {
       expect(shareAtOrAbove(result.ranges, result.shares, edge)).toBeCloseTo(-(call(edge + .5) - call(edge - .5)), 5)
     }
+  })
+
+  it('reads the skew at the strike itself when strikes are unevenly spaced', () => {
+    const vol = (strike: number) => .6 + 1e-6 * (strike - 1000) ** 2
+    const quotes: OptionQuote[] = [700, 900, 1000, 1300, 1500].map(strike => ({ strike, type: 'C', bidIv: 0, askIv: 0, markIv: vol(strike) }))
+    const result = impliedDistribution({ forward: 1000, spot: 1000, years: .25, quotes }, [700, 1500])
+    expect(shareAtOrAbove(result.ranges, result.shares, 1000)).toBeCloseTo(.440382, 5)
   })
 
   it('uses the mark when a side of the book is missing, and says so', () => {
@@ -97,6 +104,14 @@ describe('a live Derive chain (ETH, 25 Dec 2026, read 2026-12-04)', () => {
     // Prices cannot go below zero, and the curve agrees.
     expect(curve!.cdf(0)).toBe(0)
     expect(curve!.quantile(.001)).toBeGreaterThan(0)
+  })
+})
+
+describe('copy', () => {
+  it('has no middots in source or docs', () => {
+    const files = ['src', 'docs', 'README.md', 'AGENTS.md'].flatMap(path => statSync(path).isDirectory()
+      ? readdirSync(path, { recursive: true, encoding: 'utf8' }).map(name => `${path}/${name}`).filter(name => statSync(name).isFile()) : [path])
+    expect(files.filter(file => readFileSync(file, 'utf8').includes('\u00b7'))).toEqual([])
   })
 })
 

@@ -150,6 +150,9 @@ export function DistributionChart({ ranges, shares, now }: {
       <span className="distribution-crowd">Market, per price range</span>
       {bars.some(bar => bar.tail) && <span className="distribution-tail">Beyond the listed strikes</span>}
       {curve && <span className="distribution-crowd-curve">Market curve</span>}
+      {/* A tail with no curve to shape it has no bar, so its share is stated here instead of dropped. */}
+      {ranges.filter(range => (range.lower === null || range.upper === null) && !bars.some(bar => bar.range === range))
+        .map(range => <span key={range.tierId}>{describe(range)}</span>)}
     </div>
     <div className="distribution-selection" role="status" aria-label="Selected range">{selected ? describe(selected.range) : ''}</div>
   </>

@@ -17,7 +17,7 @@ Step 2 lets a user disagree: they shape their own distribution, and the engine t
 
 ## Approaches considered for step 1
 
-1. **Breeden-Litzenberger from a vol per strike (chosen).** The chance of ending above a strike is minus the slope of the call price across strikes, `N(d2) − F·n(d1)·√T·dσ/dK`, with `F` the expiry's forward (`option_pricing.f`) and `dσ/dK` a centered difference between neighboring strikes. Closed form, and the book moves it, which step 2 needs. It is an estimate: discrete quotes do not fix the slope of the smile, and the result is repaired where it implies a negative chance.
+1. **Breeden-Litzenberger from a vol per strike (chosen).** The chance of ending above a strike is minus the slope of the call price across strikes, `N(d2) − F * n(d1) * √T * dσ/dK`, with `F` the expiry's forward (`option_pricing.f`) and `dσ/dK` a centered difference between neighboring strikes. Closed form, and the book moves it, which step 2 needs. It is an estimate: discrete quotes do not fix the slope of the smile, and the result is repaired where it implies a negative chance.
 2. **Finite differences of quoted call prices.** Model-free, but the bid/ask noise on neighboring strikes is larger than the differences, so the shape is jagged and often negative.
 3. **Derive's mark vols only.** Smoothest and one line, but marks come from Derive's pricing feed. Orders on the book do not move them directly, so step 2 could not show its own effect.
 

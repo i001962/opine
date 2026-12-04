@@ -27,8 +27,26 @@ Design: [docs/DESIGN.md](../docs/DESIGN.md).
 - [x] jango, mid-build: every Derive option asset
 - [x] `npm run check` green
 - [x] Browser check on every asset, desktop and phone width
-- [ ] Codex review of the result, fixes applied
+- [x] Codex review of the result, fixes applied
 
 ## Review
 
-(pending the Codex result review)
+Built 2026-12-04. `npm run check` is green (12 tests). Checked in a browser against live Derive data: every one of the 18 option assets renders at its default date, all 39 dates of BTC, ETH, SOL and HYPE render, the dropdowns navigate, the socket goes live within a few seconds, and the axis holds still while live. Desktop and phone width.
+
+Codex (gpt-6.1-sol, read-only), two reviews:
+
+- Plan review, verdict "fix first". Taken: fit in positive price space with a tolerance and hide a bad fit, keep answers on the strike shares, a skewed-vol regression test, forward from `option_pricing.f`, paging the instrument list, softer wording than "exact" and "not a model", settlement wording.
+- Result review, verdict "fix before accepting". Taken: "Live" now needs a ticker in the last 5 s on an open socket; a tail with no bar states its share in the legend; the skew uses the three-point derivative for uneven strikes (Codex's case, 44.0382% above 1000, is now a test); middots removed and gated by a test. Not taken: resetting state when the server prop changes for the same market, because nothing re-requests the same market and a read error and tickers never arrive together.
+
+What changed from the first plan, and why:
+
+- Vol per strike is the mark held inside bid and ask, not the bid/ask midpoint. The midpoint made 24 of 34 strikes negative on ETH June 2027.
+- Repair is isotonic regression, not a running maximum, which let one stray quote flatten every later strike.
+- The curve is fitted to log price. Tails are drawn on the axis.
+
+Limits to know:
+
+- Between quotes the shape is Derive's own mark, which follows its pricing feed. Thin books (ADA and CC had no strike quoted on both sides) show Derive's model, and the page says how many strikes are quoted.
+- On browsers without `field-sizing` (Firefox today) the headline dropdowns are as wide as their longest option, so there is a gap before the chevron.
+- No browser test is checked in; the browser pass above was by hand.
+- Not deployed. No remote.

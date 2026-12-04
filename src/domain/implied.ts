@@ -28,7 +28,7 @@ const TAIL = 0.005
 
 /**
  * The distribution option prices imply (Breeden-Litzenberger): the chance of ending above a strike is minus the slope
- * of the call price across strikes. With a vol per strike that is N(d2) − F·n(d1)·√T·dσ/dK, in forward terms.
+ * of the call price across strikes. With a vol per strike that is N(d2) − F * n(d1) * √T * dσ/dK, in forward terms.
  * `keep` pins the outermost strikes shown to an earlier result's range edges, so a live chart's axis holds still.
  */
 export function impliedDistribution(chain: Chain, keep?: readonly number[]): Implied {
@@ -51,8 +51,7 @@ export function impliedDistribution(chain: Chain, keep?: readonly number[]): Imp
 
   const root = Math.sqrt(years)
   const raw = points.map((point, index) => {
-    const before = points[Math.max(0, index - 1)], after = points[Math.min(points.length - 1, index + 1)]
-    const skew = (after.iv - before.iv) / (after.strike - before.strike)
+    const skew = slopeAt(points.map(item => item.strike), points.map(item => item.iv), index)
     const d1 = (Math.log(forward / point.strike) + point.iv * point.iv * years / 2) / (point.iv * root)
     const above = normalCdf(d1 - point.iv * root) - forward * normalPdf(d1) * root * skew
     return Math.min(1, Math.max(0, 1 - above))
@@ -74,6 +73,16 @@ export function impliedDistribution(chain: Chain, keep?: readonly number[]): Imp
     quoted: points.filter(point => point.quoted).length,
     repaired,
   }
+}
+
+/** The slope at one point of an unevenly spaced grid: the three-point derivative inside, a one-sided difference at the ends. */
+function slopeAt(xs: readonly number[], ys: readonly number[], index: number): number {
+  if (index === 0 || index === xs.length - 1) {
+    const other = index === 0 ? 1 : index - 1
+    return (ys[other] - ys[index]) / (xs[other] - xs[index])
+  }
+  const left = xs[index] - xs[index - 1], right = xs[index + 1] - xs[index]
+  return -right / (left * (left + right)) * ys[index - 1] + (right - left) / (left * right) * ys[index] + left / (right * (left + right)) * ys[index + 1]
 }
 
 /**
