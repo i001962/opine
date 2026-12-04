@@ -95,14 +95,14 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, specs,
       </p>
       <DistributionChart ranges={read.implied.ranges} shares={read.implied.shares} now={read.chain.spot || undefined} band={read.band} mine={mine} onMine={setMine} book={read.chain.quotes} specs={specs} reprice={read.reprice} forward={read.chain.forward} years={read.chain.years} />
       <details className="method">
-        <summary>How this is read</summary>
+        <summary>How to read this</summary>
         <ul>
-          <li>These are the chances option prices imply. They are not a forecast.</li>
-          <li>Each strike uses Derive&apos;s mark price, held inside the book&apos;s bid and ask.</li>
-          <li>{read.implied.quoted} of {read.implied.strikes} strikes have both a bid and an ask.</li>
-          {read.band && <li>The shaded band is the room between them: about {(read.implied.slack.below * 100).toFixed(1)} vol points below and {(read.implied.slack.above * 100).toFixed(1)} above.</li>}
-          {read.implied.repaired > 0 && <li>{read.implied.repaired} strike{read.implied.repaired === 1 ? ' was' : 's were'} adjusted where prices implied a negative chance.</li>}
-          <li>Forward price {formatPrice(read.chain.forward)}.</li>
+          <li>The chart is what option prices on Derive say the odds are. It is the market&apos;s bet, not a forecast.</li>
+          <li>Each bar is a price range. The taller the bar, the more likely the market thinks it is.</li>
+          <li>{read.implied.quoted} of {read.implied.strikes} prices have both a buyer and a seller right now. The rest use Derive&apos;s own estimate.</li>
+          {read.band && <li>The grey band is how far the shape could sit between what buyers offer and what sellers ask.</li>}
+          {read.implied.repaired > 0 && <li>{read.implied.repaired} price{read.implied.repaired === 1 ? '' : 's'} disagreed with {read.implied.repaired === 1 ? 'its' : 'their'} neighbours and {read.implied.repaired === 1 ? 'was' : 'were'} smoothed.</li>}
+          <li>The market&apos;s price for {asset} on that date is {formatPrice(read.chain.forward)}.</li>
         </ul>
       </details>
     </section>}
