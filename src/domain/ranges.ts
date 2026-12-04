@@ -180,6 +180,14 @@ export function chanceEitherSide(ranges: readonly RangeBin[], shares: readonly n
   const above = smoothShareAtOrAbove(ranges, shares, curve.cdf, price)
   return { below: formatChance(1 - above), above: formatChance(above) }
 }
+/** The price the chart reads as an even chance either way, searched between two prices. */
+export function middlePrice(ranges: readonly RangeBin[], shares: readonly number[], curve: PriceCurve, low: number, high: number): number {
+  for (let step = 0; step < 40; step++) {
+    const middle = (low + high) / 2
+    if (smoothShareAtOrAbove(ranges, shares, curve.cdf, middle) > .5) low = middle; else high = middle
+  }
+  return (low + high) / 2
+}
 /** A chance as a whole percent, with the ends kept honest: never 0% or 100% for something that can happen. */
 export const formatChance = (share: number) => share < .005 ? 'under 1%' : share > .995 ? 'over 99%' : `${Math.round(share * 100)}%`
 

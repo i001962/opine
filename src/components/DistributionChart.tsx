@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Coefficients } from '@/domain/distribution'
 import { change, costNow, holding, prepare, restLimit, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type HeldLeg, type Prepared, type Refusal, type Specs } from '@/domain/orders'
-import { densityLine, formatPrice, lean, middleSlope, movedShareAtOrAbove, peak as sharpened, plotOf, tilt, priceCurve, reshape, type RangeBin, chanceEitherSide, formatChance } from '@/domain/ranges'
+import { densityLine, formatPrice, lean, middleSlope, movedShareAtOrAbove, peak as sharpened, plotOf, tilt, priceCurve, reshape, type RangeBin, chanceEitherSide, formatChance, middlePrice } from '@/domain/ranges'
 
 import { Trade } from './Trade'
 
@@ -297,11 +297,13 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
           x={x(tick)} y={HEIGHT - 28} textAnchor={x(tick) < 40 ? 'start' : x(tick) > width - 40 ? 'end' : 'middle'}>
           {formatPrice(tick)}
         </text>)}
-        {probe !== null && market ? (() => {
-          const sides = chanceEitherSide(ranges, shares, market, probe), mineAbove = own?.above?.(probe, 0)
+        {market ? (() => {
+          // Under the pointer, the chance either side of that price; left alone, either side of the market's middle price.
+          const at = probe ?? middlePrice(ranges, shares, market, low, high)
+          const sides = chanceEitherSide(ranges, shares, market, at), mineAbove = own?.above?.(at, 0)
           return <g pointerEvents="none">
-            <line className="chart-probe" x1={x(probe)} x2={x(probe)} y1={axis} y2={TOP} />
-            <text className="chart-read" x={plotLeft + plotWidth / 2} y={HEIGHT - 6} textAnchor="middle">{formatPrice(probe)}: {sides.below} below, {sides.above} above{mineAbove !== undefined && `. You say ${formatChance(mineAbove)} above`}</text>
+            {probe !== null && <line className="chart-probe" x1={x(at)} x2={x(at)} y1={axis} y2={TOP} />}
+            <text className="chart-read" x={plotLeft + plotWidth / 2} y={HEIGHT - 6} textAnchor="middle">{formatPrice(at)}: {sides.below} below, {sides.above} above{mineAbove !== undefined && `. You say ${formatChance(mineAbove)} above`}</text>
           </g>
         })() : <text x={plotLeft + plotWidth / 2} y={HEIGHT - 6} textAnchor="middle">Price at expiry (USD)</text>}
       </svg>

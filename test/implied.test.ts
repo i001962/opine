@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { change, costNow, decompose, holding, prepare, sharesFromHeld, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type HeldLeg, type Knot } from '@/domain/orders'
 import { byOrderliness, impliedDistribution, normalCdf, sharesWithBids, type OptionQuote } from '@/domain/implied'
-import { CURVE_TOLERANCE, curveFromShares, curveGap, fitShares, LOOSEST_CURVE, lean, movedShareAtOrAbove, peak, tilt, priceCurve, rangeEdges, rangesFromBoundaries, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
+import { CURVE_TOLERANCE, curveFromShares, curveGap, fitShares, LOOSEST_CURVE, lean, middlePrice, movedShareAtOrAbove, peak, tilt, priceCurve, rangeEdges, rangesFromBoundaries, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
 import { parseChain, parseExpiries } from '@/lib/derive-wire'
 
 const flat = (strikes: number[], iv: number): OptionQuote[] => strikes.map(strike => ({ strike, type: 'C', bidIv: iv - .01, askIv: iv + .01, markIv: iv }))
@@ -172,6 +172,12 @@ describe('a live Derive chain (ETH, 25 Dec 2026, read 2026-12-04)', () => {
     const flat = priceCurve(peak(fit, 1e-6))
     expect(width(flat)).toBeGreaterThan(width(before))
     expect(flat.quantile(.9)).toBeCloseTo(before.quantile(.9), 6)
+  })
+
+  it('finds the price with an even chance either side, by the chart\'s own reading', () => {
+    const { ranges, shares } = impliedDistribution(chain), curve = curveFromShares(ranges, shares)!
+    const edges = rangeEdges(ranges), middle = middlePrice(ranges, shares, curve, edges[0], edges.at(-1)!)
+    expect(smoothShareAtOrAbove(ranges, shares, curve.cdf, middle)).toBeCloseTo(.5, 6)
   })
 
   it('fits a market curve that stays close to the bars', () => {
