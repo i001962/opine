@@ -106,6 +106,11 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .trade-row button:hover { background: var(--ink); border-color: var(--ink); }
 .trade-row button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 .trade-refused { margin: 14px 0 0; font-size: 15px; }
+.trade .quiet { font: inherit; font-weight: 600; color: var(--ink); background: none; border: 1px solid var(--ink); padding: 8px 16px; cursor: pointer; }
+.trade .quiet:hover { background: var(--ink); color: var(--surface); }
+/* The one number in the panel that follows the book. Fixed-width digits, so it changes without moving anything. */
+.trade-live { color: var(--muted); font-variant-numeric: tabular-nums; }
+.trade-live b { color: var(--ink); font-weight: 650; }
 .trade-stats { display: flex; justify-content: space-between; gap: 16px; margin: 16px 0 6px; font-size: 13px; color: var(--muted); }
 .trade-stats div:nth-child(2) { text-align: center; } .trade-stats div:last-child { text-align: right; }
 .trade-stats dd { margin: 2px 0 0; font-size: 16px; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; }

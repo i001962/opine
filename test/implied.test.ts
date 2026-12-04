@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { decompose, prepare, volAtPrice, type BookOption, type Knot } from '@/domain/orders'
+import { costNow, decompose, prepare, SLIPPAGE, volAtPrice, type BookOption, type Knot } from '@/domain/orders'
 import { impliedDistribution, normalCdf, sharesWithBids, type OptionQuote } from '@/domain/implied'
 import { CURVE_TOLERANCE, curveFromShares, fitShares, movedShareAtOrAbove, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
 import { parseChain, parseExpiries } from '@/lib/derive-wire'
@@ -215,6 +215,16 @@ describe('prepared orders', () => {
     expect(volAtPrice(option, option.mark, 1000, .25)).toBeCloseTo(.6, 6)
     expect(volAtPrice({ ...option, bid: 0, ask: 0 }, 140, 1000, .25)).toBeCloseTo(.7055, 3)
     expect(volAtPrice(option, 0, 1000, .25)).toBe(0)
+  })
+
+  it('reprices held orders on the book as it stands, and notices an emptied book', () => {
+    const taken = prepare({ knots: bump, book, specs, spot: 1000, amount: 500, mode: 'take' })
+    if (!('legs' in taken)) throw new Error(taken.refused)
+    expect(costNow(taken.legs, book, specs, 1000)).toBeCloseTo(taken.cost, 9)
+    const dearer = book.map(option => ({ ...option, ask: option.ask * 1.05, bid: option.bid * .95 }))
+    expect(costNow(taken.legs, dearer, specs, 1000)!).toBeGreaterThan(taken.cost * (1 + SLIPPAGE))
+    expect(costNow(taken.legs, book.map(option => ({ ...option, ask: 0 })), specs, 1000)).toBeNull()
+    expect(costNow(taken.legs, book.map(option => ({ ...option, askSize: .01 })), specs, 1000)).toBeNull()
   })
 
   // Codex's cases, 2026-12-04.

@@ -36,6 +36,27 @@ export type Prepared = {
   regions: { from: number | null; to: number | null }[]
 }
 
+/**
+ * How far the book may move against a Take between the quote the user reads and the moment they press: the stake is
+ * sized this much under the amount, and the orders are not sent if the book has run past it.
+ */
+export const SLIPPAGE = 0.02
+
+/**
+ * What the same orders would cost on the book as it stands now: buys at the ask, sells at the bid, fees included.
+ * Null when an order has nothing to trade against, which is how an emptied book shows up.
+ */
+export function costNow(legs: readonly Leg[], book: readonly BookOption[], specs: Specs, spot: number): number | null {
+  let cost = 0
+  for (const leg of legs) {
+    const option = book.find(item => item.name === leg.option.name)
+    const price = !option ? 0 : leg.side === 'buy' ? option.ask : option.bid
+    if (!(price >= specs.tick) || leg.amount > (leg.side === 'buy' ? option!.askSize : option!.bidSize) && !leg.thin) return null
+    cost += (leg.side === 'buy' ? 1 : -1) * leg.amount * price + specs.baseFee + leg.amount * Math.min(specs.takerRate * spot, specs.feeCap * price)
+  }
+  return cost
+}
+
 export type Refusal = { refused: 'small' | 'unpriced' | 'agrees' | 'needs-selling' }
 
 // ponytail: a range the market prices at nothing still costs something; a tenth of a point stands in for it.

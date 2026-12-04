@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Coefficients } from '@/domain/distribution'
-import { prepare, restLimit, targetAtStrikes, volAtPrice, type BookOption, type Specs } from '@/domain/orders'
+import { costNow, prepare, restLimit, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type Prepared, type Refusal, type Specs } from '@/domain/orders'
 import { binForOutcome, fitShares, formatPrice, movedShareAtOrAbove, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove, type RangeBin } from '@/domain/ranges'
 
 import { Trade } from './Trade'
@@ -108,16 +108,25 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
   // How much the user puts behind their shape: the most they can lose.
   const [amount, setAmount] = useState('100')
   const [mode, setMode] = useState<'take' | 'rest'>('take')
-  const trade = useMemo(() => {
-    if (!mine || !market || !own?.shares || !book || !specs || !now) return null
-    const user = priceCurve(mine)
-    const prepared = prepare({ knots: targetAtStrikes(ranges, shares, own.shares), book, specs, spot: now, amount: Number(amount), mode, limit: option => restLimit(option, user, market, specs.tick) })
-    // Resting buys become the best bids, which is how they move the shape everyone sees. If any bid's vol cannot be
-    // found, the moved shape is withheld.
-    const bids = mode === 'rest' && 'legs' in prepared && forward && years ? prepared.legs.map(leg => [leg.option.name, volAtPrice(leg.option, leg.price, forward, years)] as const) : []
-    const after = bids.length && bids.every(([, vol]) => vol > 0) ? reprice?.(Object.fromEntries(bids)) ?? null : null
-    return { prepared, after }
-  }, [mine, market, own, book, specs, now, ranges, shares, amount, mode, reprice, forward, years])
+  // The trade is a quote, held still while the book ticks under it: it is prepared again only when the shape, the
+  // amount or the mode changes, or when the user asks. Live prices show beside the button, not in the orders.
+  const [asked, setAsked] = useState(0)
+  const key = mine && market && own?.shares && book && specs && now ? `${mine.join()}|${amount}|${mode}|${asked}` : ''
+  const [trade, setTrade] = useState<{ key: string; prepared: Prepared | Refusal; after: number[] | null } | null>(null)
+  if ((trade?.key ?? '') !== key) {
+    if (!key || !mine || !market || !own?.shares || !book || !specs || !now) setTrade(null)
+    else {
+      const user = priceCurve(mine)
+      // A Take is sized a little under the amount, so the book can move against it before the press and still fit.
+      const prepared = prepare({ knots: targetAtStrikes(ranges, shares, own.shares), book, specs, spot: now, amount: Number(amount) / (mode === 'take' ? 1 + SLIPPAGE : 1), mode, limit: option => restLimit(option, user, market, specs.tick) })
+      // Resting buys become the best bids, which is how they move the shape everyone sees. If any bid's vol cannot be
+      // found, the moved shape is withheld.
+      const bids = mode === 'rest' && 'legs' in prepared && forward && years ? prepared.legs.map(leg => [leg.option.name, volAtPrice(leg.option, leg.price, forward, years)] as const) : []
+      const after = bids.length && bids.every(([, vol]) => vol > 0) ? reprice?.(Object.fromEntries(bids)) ?? null : null
+      setTrade({ key, prepared, after })
+    }
+  }
+  const live = trade && 'legs' in trade.prepared && mode === 'take' && book && specs && now ? costNow(trade.prepared.legs, book, specs, now) : undefined
   // The user's shape starts as the market's: the first drag or arrow key makes it theirs, with nothing to switch on.
   const shape = onMine ? mine ?? fit : null
   // The user's curve may stand up to twice as tall as the market before it runs off the top.
@@ -262,7 +271,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
       {shape && !mine && <span className="hint"><span className="touch-only">Hold and drag</span><span className="mouse-only">Drag</span> the chart to draw your own shape.</span>}
       {own?.widest && Math.abs(own.widest.mine - own.widest.market) >= .005 && <span aria-live="polite">Biggest difference: {own.widest.range.label}. Market {percent(own.widest.market)}, you {percent(own.widest.mine)}.</span>}
     </div>}
-    {mine && onMine && trade && <Trade prepared={trade.prepared} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
+    {mine && onMine && trade && <Trade prepared={trade.prepared} live={live} onRequote={() => setAsked(asked + 1)} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
       tick={specs?.tick ?? .01} x={x} width={width} left={LEFT} right={RIGHT} low={low} high={high} now={now} />}
     <div className="distribution-selection" role="status" aria-label="Selected range">{selected ? describe(selected.range) : ''}</div>
   </>
