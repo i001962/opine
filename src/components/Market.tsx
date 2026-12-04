@@ -1,7 +1,7 @@
 'use client'
 
-import Link from 'next/link'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Pick } from './Pick'
+import { useEffect, useMemo, useState } from 'react'
 import type { Coefficients } from '@/domain/distribution'
 import { impliedDistribution, sharesWithBids } from '@/domain/implied'
 import type { Specs } from '@/domain/orders'
@@ -11,49 +11,6 @@ import { DistributionChart } from './DistributionChart'
 
 const fullDay = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
 const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', second: '2-digit' })
-
-/**
- * A choice set in the headline's type: the word is a button, and its menu is a list of links in the site's own style.
- * A native select cannot be used here, because the browser draws its menu and gives no say over its size.
- */
-function Pick({ label, value, options }: { label: string; value: string; options: { value: string; text: string; href: string }[] }) {
-  const root = useRef<HTMLSpanElement>(null)
-  const [open, setOpen] = useState(false)
-  const [picked, setPicked] = useState(value)
-  const links = () => [...root.current?.querySelectorAll('a') ?? []]
-  useEffect(() => {
-    if (!open) return
-    // The menu opens under the word, pulled left as far as it needs to stay on the screen.
-    const menu = root.current?.querySelector<HTMLElement>('ul')
-    if (menu) menu.style.left = `${Math.min(0, Math.max(16 - menu.getBoundingClientRect().left, window.innerWidth - 16 - menu.getBoundingClientRect().right))}px`
-    root.current?.querySelector<HTMLElement>('a[aria-current]')?.focus()
-    const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false) }
-    document.addEventListener('pointerdown', outside)
-    return () => document.removeEventListener('pointerdown', outside)
-  }, [open])
-  return <span className="pick" ref={root}
-    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false) }}
-    onKeyDown={event => {
-      if (!open) return
-      const all = links(), at = all.indexOf(document.activeElement as HTMLAnchorElement)
-      const to = { ArrowDown: Math.min(all.length - 1, at + 1), ArrowUp: Math.max(0, at - 1), Home: 0, End: all.length - 1 }[event.key]
-      if (event.key === 'Escape') { setOpen(false); root.current?.querySelector('button')?.focus() }
-      else if (to !== undefined) all[to]?.focus()
-      else return
-      event.preventDefault()
-    }}>
-    <button type="button" aria-label={`${label}: ${options.find(option => option.value === picked)?.text ?? picked}`} aria-expanded={open}
-      onClick={() => setOpen(!open)}>
-      {options.find(option => option.value === picked)?.text ?? picked}
-    </button>
-    {open && <ul className="pick-menu" aria-label={label} data-columns={options.length > 12 ? 'many' : undefined}>
-      {options.map(option => <li key={option.value}>
-        <Link href={option.href} aria-current={option.value === picked ? 'true' : undefined}
-          onClick={() => { setPicked(option.value); setOpen(false) }}>{option.text}</Link>
-      </li>)}
-    </ul>}
-  </span>
-}
 
 /** The question, its two choices, and the answer: drawn from the server's first read, then kept current by Derive's socket. */
 export function Market({ assets, asset, expiries, expiry, tickers: first, specs, error }: {

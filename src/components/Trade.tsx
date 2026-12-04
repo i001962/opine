@@ -1,6 +1,7 @@
 'use client'
 
 import { useId, useState } from 'react'
+import { Pick } from './Pick'
 import { SLIPPAGE, type Prepared, type Refusal } from '@/domain/orders'
 import { formatPrice } from '@/domain/ranges'
 
@@ -46,11 +47,9 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
   return <section className="trade" aria-labelledby={title}>
     <h2 id={title}>Make your move</h2>
     <div className="trade-row trade-setup">
-      <select className="trade-mode" aria-label="How to trade" value={mode} onChange={event => { setPressed(false); onMode(event.target.value as 'take' | 'rest') }}>
-        <option value="take">Take now</option>
-        <option value="rest">Rest</option>
-      </select>
-      <label>Order amount <span className="trade-amount">$<input type="number" inputMode="decimal" min="1" step="1" value={amount} onChange={event => { setPressed(false); onAmount(event.target.value) }} /></span></label>
+      <span className="trade-mode"><Pick label="How to trade" value={mode} onPick={next => { setPressed(false); onMode(next as 'take' | 'rest') }}
+        options={[{ value: 'take', text: 'Take now' }, { value: 'rest', text: 'Rest' }]} /></span>
+      <label><span className="trade-amount">$<input aria-label="Amount in dollars" type="number" inputMode="decimal" min="1" step="1" value={amount} onChange={event => { setPressed(false); onAmount(event.target.value) }} /></span></label>
       <span className="hint">{mode === 'take' ? 'Fills at the book\'s prices when you press, within your limit.' : 'Posts your own prices. You pay only if someone sells to you.'}</span>
     </div>
     {!ready && <p className="trade-refused" role="status">{REFUSALS[(prepared as Refusal).refused]} <button type="button" className="quiet" onClick={onRequote}>Try again</button></p>}
