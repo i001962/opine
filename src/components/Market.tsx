@@ -10,6 +10,20 @@ import { DistributionChart } from './DistributionChart'
 const fullDay = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
 const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
+/**
+ * A choice set in the headline's type. The words are plain text; an invisible native select of ordinary size lies over
+ * them, because a select's menu opens at the select's own font size and a 46px headline select opens a 46px menu.
+ */
+function Pick({ label, value, options, onPick }: { label: string; value: string; options: { value: string; text: string }[]; onPick: (value: string) => void }) {
+  const [picked, setPicked] = useState(value)
+  return <span className="pick">
+    <span aria-hidden="true">{options.find(option => option.value === picked)?.text ?? picked}</span>
+    <select aria-label={label} value={picked} onChange={event => { setPicked(event.target.value); onPick(event.target.value) }}>
+      {options.map(option => <option key={option.value} value={option.value}>{option.text}</option>)}
+    </select>
+  </span>
+}
+
 /** The question, its two choices, and the answer: drawn from the server's first read, then kept current by Derive's socket. */
 export function Market({ assets, asset, expiries, expiry, tickers: first, error }: {
   assets: string[]
@@ -69,13 +83,11 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, error 
     <span className="eyebrow">From the Derive options book</span>
     <h1>
       Where will{' '}
-      <select aria-label="Asset" defaultValue={asset} onChange={event => router.push(`/?asset=${event.target.value}`)}>
-        {assets.map(item => <option key={item}>{item}</option>)}
-      </select>
+      <Pick label="Asset" value={asset} options={assets.map(item => ({ value: item, text: item }))}
+        onPick={value => router.push(`/?asset=${value}`)} />
       {expiry && <>{' '}be on{' '}
-        <select aria-label="Date" defaultValue={expiry.date} onChange={event => router.push(`/?asset=${asset}&expiry=${event.target.value}`)}>
-          {expiries.map(item => <option key={item.date} value={item.date}>{fullDay.format(item.at * 1000)}</option>)}
-        </select>
+        <Pick label="Date" value={expiry.date} options={expiries.map(item => ({ value: item.date, text: fullDay.format(item.at * 1000) }))}
+          onPick={value => router.push(`/?asset=${asset}&expiry=${value}`)} />
       </>}{expiry ? '?' : ' be?'}
     </h1>
     {problem && <p className="error" role="alert">{problem}</p>}

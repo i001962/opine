@@ -35,14 +35,15 @@ p { margin-bottom: 14px; }
 main { padding-block: 42px 64px; min-height: calc(100vh - 170px); }
 footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-block: 20px; color: var(--muted); font-size: 13px; }
 
-/* Asset and date are chosen in the question itself: native selects set in the headline's type, sized to their text. */
-h1 select { font: inherit; letter-spacing: inherit; color: inherit; appearance: none; field-sizing: content; max-width: 100%; margin: 0; cursor: pointer;
+/* Asset and date are chosen in the question itself. The words are text in the headline's type; the native select over
+   them is invisible and of ordinary size, so its menu opens at system size (see Pick in Market.tsx). */
+.pick { position: relative; display: inline-block; white-space: nowrap; border-bottom: 2px dotted var(--muted);
   /* The chevron's size and inset are in em, so it sits the same distance from the text at every headline size. */
-  padding: 0 .62em 0 0; border: 0; border-bottom: 2px dotted var(--muted);
+  padding-right: .62em;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%232a2342' stroke-width='1.8'/%3E%3C/svg%3E") no-repeat right .08em top 56% / .44em; }
-h1 select:hover { border-bottom-color: var(--accent); }
-h1 select:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
-h1 select option { font: 16px system-ui, sans-serif; }
+.pick select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; font: 16px system-ui, sans-serif; }
+.pick:hover { border-bottom-color: var(--accent); }
+.pick:has(select:focus-visible) { outline: 2px solid var(--accent); outline-offset: 4px; }
 .market { margin-top: 30px; max-width: 1100px; }
 .facts { font-size: 14px; margin-top: 8px; }
 .live { font-weight: 650; color: var(--accent); }
