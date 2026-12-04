@@ -43,17 +43,17 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
   const apart = () => { const [a, b] = [...fingers.current.values()]; return a && b ? Math.max(24, Math.hypot(a.x - b.x, a.y - b.y)) : 0 }
   const lift = (event: { pointerId: number }) => { fingers.current.delete(event.pointerId); pinch.current = null; release() }
   // What the wheel listener below reshapes: it is attached once, so it reads the latest shape from here.
-  const reshaping = useRef<{ shape: Coefficients | null; onMine?: (mine: Coefficients | null) => void }>({ shape: null })
+  const reshaping = useRef<{ shape: Coefficients | null; move?: (from: Coefficients, times: number, spread: number) => void }>({ shape: null })
   useEffect(() => {
     const chart = element.current
     // Once the hold has registered, the page must not scroll under the finger. React's own touch listeners cannot stop it.
     const stay = (event: TouchEvent) => { if ((drag.current?.armed || pinch.current) && event.cancelable) event.preventDefault() }
     // A trackpad pinch arrives as a wheel event with the control key set. Without this the browser zooms the page.
     const squeeze = (event: WheelEvent) => {
-      const { shape, onMine } = reshaping.current
-      if (!event.ctrlKey || !shape || !onMine) return
+      const { shape, move } = reshaping.current
+      if (!event.ctrlKey || !shape || !move) return
       event.preventDefault()
-      onMine(reshape(shape, 1, Math.exp(Math.max(-.5, Math.min(.5, -event.deltaY * .01)))))
+      move(shape, 1, Math.exp(Math.max(-.5, Math.min(.5, -event.deltaY * .01))))
     }
     chart?.addEventListener('touchmove', stay, { passive: false })
     chart?.addEventListener('wheel', squeeze, { passive: false })
@@ -151,9 +151,16 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
   const live = trade && 'legs' in trade.prepared && mode === 'take' && book && specs && now ? costNow(trade.prepared.legs, book, specs, now) : undefined
   // The user's shape starts as the market's: the first drag or arrow key makes it theirs, with nothing to switch on.
   const shape = onMine ? mine ?? fit : null
-  useEffect(() => { reshaping.current = { shape, onMine } })
-  // The user's curve may stand up to twice as tall as the market before it runs off the top.
-  const peak = Math.max(marketPeak, ...bands.map(item => item.highest), Math.min(marketPeak * 2, ...(own ? [Math.max(...own.line.map(bucket => bucket.density))] : [0])))
+  // Every gesture reshapes through here. The shape may be a third as wide as the market's or four times as wide, no
+  // further: it stops there like a wall, so it never outgrows the chart or flattens out of sight.
+  const NARROWEST = 1 / 3, WIDEST = 4
+  const move = (from: Coefficients, times: number, spread: number) => {
+    const now = fit && fit[1] > 0 ? from[1] / fit[1] : null
+    onMine?.(reshape(from, times, now ? Math.min(WIDEST / now, Math.max(NARROWEST / now, spread)) : spread))
+  }
+  useEffect(() => { reshaping.current = { shape, move } })
+  // The frame grows to hold the user's curve whole, so its peak is never cut off at the top.
+  const peak = Math.max(marketPeak, ...bands.map(item => item.highest), ...(own ? own.line.map(bucket => bucket.density) : []))
   const span = high - low
   const plotLeft = LEFT, plotWidth = width - LEFT - RIGHT, plotHeight = HEIGHT - TOP - BOTTOM
   const axis = HEIGHT - BOTTOM
@@ -213,7 +220,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
         }}
         onPointerMove={event => {
           if (fingers.current.has(event.pointerId)) fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
-          if (pinch.current) { onMine?.(reshape(pinch.current.from, 1, Math.max(.14, Math.min(7.4, apart() / pinch.current.apart)))); return }
+          if (pinch.current) { move(pinch.current.from, 1, apart() / pinch.current.apart); return }
           const start = drag.current
           if (!start) return selectAt(event.clientX)
           // A finger that moves before the hold registers is scrolling or pointing, not shaping.
@@ -224,7 +231,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
           // Sideways moves the curve by the same distance on the price axis. Its peak follows the pointer: up makes it
           // taller and narrower, down flatter and wider.
           const moved = (event.clientX - start.x) / start.width * width / plotWidth * span
-          onMine?.(reshape(start.from, Math.max(.05, 1 + moved / start.median), Math.exp(Math.max(-2, Math.min(2, (event.clientY - start.y) / 140)))))
+          move(start.from, Math.max(.05, 1 + moved / start.median), Math.exp(Math.max(-2, Math.min(2, (event.clientY - start.y) / 140))))
         }}
         onPointerUp={lift} onPointerCancel={lift} onLostPointerCapture={lift}
         onKeyDown={event => {
@@ -233,7 +240,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
             event.preventDefault()
             const up = ['ArrowUp', 'ArrowRight'].includes(event.key)
             const wider = event.key === 'ArrowDown' || event.key === 'ArrowRight'
-            return onMine(event.shiftKey || ['ArrowUp', 'ArrowDown'].includes(event.key) ? reshape(shape, 1, wider ? 1.05 : 1 / 1.05) : reshape(shape, up ? 1.015 : 1 / 1.015, 1))
+            return event.shiftKey || ['ArrowUp', 'ArrowDown'].includes(event.key) ? move(shape, 1, wider ? 1.05 : 1 / 1.05) : move(shape, up ? 1.015 : 1 / 1.015, 1)
           }
           if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
           event.preventDefault()
