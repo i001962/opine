@@ -6,10 +6,9 @@ import type { Coefficients } from '@/domain/distribution'
 import { impliedDistribution, sharesWithBids } from '@/domain/implied'
 import type { Specs } from '@/domain/orders'
 import { formatPrice, rangeEdges } from '@/domain/ranges'
-import { DERIVE_WS, parseChain, tickerChannel, type Expiry, type Tickers } from '@/lib/derive-wire'
+import { DERIVE_WS, fullDay, parseChain, tickerChannel, type Expiry, type Tickers } from '@/lib/derive-wire'
 import { DistributionChart } from './DistributionChart'
 
-const fullDay = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
 const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
 /** The question, its two choices, and the answer: drawn from the server's first read, then kept current by Derive's socket. */

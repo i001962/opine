@@ -1,3 +1,5 @@
+import { Suspense } from 'react'
+import { Cover } from '@/components/Cover'
 import { Market } from '@/components/Market'
 import { listAssets, readAsset, readTickers } from '@/lib/derive'
 
@@ -30,7 +32,14 @@ async function load(wanted: { asset?: string; expiry?: string }) {
 }
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ asset?: string; expiry?: string }> }) {
-  const { assets, asset, expiries, expiry, specs, tickers, error } = await load(await searchParams)
+  const wanted = await searchParams
+  // Without an asset this is the cover. Its title shows at once; the odds follow when Derive has been read.
+  if (!wanted.asset) return <div className="cover">
+    <h1>Probility</h1>
+    <p className="cover-tagline">Show me the odds</p>
+    <Suspense key={wanted.expiry} fallback={<p className="cover-wait" role="status">Reading the odds</p>}><Cover wanted={wanted.expiry} /></Suspense>
+  </div>
+  const { assets, asset, expiries, expiry, specs, tickers, error } = await load(wanted)
   if (!assets) return <><h1>Where will it be?</h1><p className="error" role="alert">{error}</p></>
   return <Market key={`${asset}-${expiry?.date}`} assets={assets} asset={asset} expiries={expiries} expiry={expiry} tickers={tickers} specs={specs ?? undefined} error={error} />
 }

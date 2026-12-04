@@ -93,3 +93,14 @@ Nothing is signed or sent. The page turns the drawn shape and the amount into th
 - [x] `Trade` panel: amount, Take or Rest, stats, profit and loss from the legs, order list, final button
 - [x] `npm run check`, browser pass
 - [x] Codex review, fixes applied (verdict 'fix before accepting', six findings, all taken: worst case of the rounded orders held to the amount, prices chosen after final sides, quotes checked per order, break-even past the last strike, a real vol inversion for resting bids, limit prices at tick precision; pricing rules moved into the domain)
+
+# Cover page
+
+- **Objective:** `/` is a cover: the title, the tagline "Show me the odds", one date, and every asset's implied distribution for it, three to a row, each linking to its market page (`/?asset=X&expiry=D`, unchanged).
+- **System fit and reuse:** Same evidence (Derive tickers) and the same capability (`impliedDistribution`); the bar and curve geometry moved from the chart into `ranges.ts` (`plotOf`) first, unchanged, so the big chart and the small ones share it. Read once on the server, no sockets on the cover.
+- **Known limits:** No date is listed for every asset, so the cover opens on the date most assets share at least a week out and names the assets with no options that day. A cold cover makes about 35 Derive reads; `derive.ts` now paces every read to 20 per 5 s.
+- **Verification:** `npm run check`; browser at 1280 and 390 wide: 15 cards on 18 Dec, date menu changes the date, a card opens its market page.
+
+- [x] Refactor: `plotOf` and `densityLine` in `ranges.ts`
+- [x] `Cover`, `MiniChart`, request pacing, styles
+- [x] `npm run check`, browser pass

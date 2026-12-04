@@ -7,6 +7,8 @@ const YEAR_MS = 365 * 24 * 60 * 60 * 1000
 
 /** `date` is Derive's YYYYMMDD expiry code; `at` is the settlement time in unix seconds. */
 export type Expiry = { date: string; at: number }
+/** A settlement date as the site writes it, in UTC. */
+export const fullDay = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
 
 /** The ticker fields this app reads. Derive sends numbers as strings. */
 /** `b` and `a` are the best bid and ask prices, `B` and `A` their sizes, `M` the mark price. */

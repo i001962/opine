@@ -185,3 +185,27 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
   .site-header, main, footer { width: calc(100% - 32px); }
   .site-header { min-height: 74px; }
 }
+
+/* The cover: the title, the tagline, then every asset's odds for one date, three to a row. */
+body:has(.cover) .site-header { display: none; }
+.cover { padding-top: clamp(24px, 6vw, 72px); }
+.cover h1 { font-size: clamp(56px, 11vw, 132px); line-height: .95; letter-spacing: -.03em; margin-bottom: 10px; }
+.cover h1::first-letter { color: var(--accent); }
+.cover-tagline { font: italic 400 clamp(20px, 2.6vw, 32px)/1.2 var(--serif); color: var(--muted); margin-bottom: clamp(36px, 6vw, 72px); }
+.cover-wait { color: var(--muted); }
+.cover-date { font: 600 clamp(22px, 2.4vw, 30px)/1.2 var(--serif); letter-spacing: -.01em; margin: 0 0 18px; }
+.cover-grid { display: grid; grid-template-columns: 1fr; gap: 16px; margin: 0; padding: 0; list-style: none; }
+@media (min-width: 600px) { .cover-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 960px) { .cover-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; } }
+.cover-card { display: block; height: 100%; padding: 14px 16px 8px; border: 1px solid var(--line); background: color-mix(in srgb, var(--sunk) 45%, transparent); color: inherit; text-decoration: none; }
+.cover-card:hover { border-color: var(--ink); }
+.cover-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.cover-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cover-card-head b { font: 600 24px/1.1 var(--serif); letter-spacing: -.01em; color: var(--ink); }
+.cover-card-error { display: block; padding-block: 24px; font-size: 13px; color: var(--muted); }
+.mini { display: block; width: 100%; height: auto; }
+.mini text { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.mini .chart-crowd-curve { stroke-width: 2; stroke-linejoin: round; }
+.mini-now { stroke: var(--accent); stroke-width: 1.5; }
+.cover-absent { margin: 18px 0 0; font-size: 13px; color: var(--muted); }
+.cover-absent a { color: var(--ink); text-underline-offset: 2px; }

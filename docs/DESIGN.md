@@ -98,3 +98,12 @@ Still open: whose Derive account trades (the user's own wallet with a session ke
 - **No question line, no hover** (jango, 2026-12-04): the "X% chance it ends at or above $Y, you say Z%" line, the dashed price marker, the shaded side and the range callout were removed. The "Biggest difference" line went the same day. The chart is for shaping, and the two curves are the comparison.
 
 - **Trade beside the chart on wide screens** (jango, 2026-12-04): from 1000px the trade is a 360px column to the chart's right, under it on narrower screens. The column is reserved before a shape is drawn (it holds the drag hint), so the chart keeps its width when the first drag begins.
+
+## Cover page (2026-12-04)
+
+`/` with no `asset` is the cover: the title, "Show me the odds", a date, and a small chart of every asset's implied distribution on that date, three to a row. A card opens `/?asset=X&expiry=D`. `/?expiry=D` is the cover on another date.
+
+- No date is listed for every asset (the widest cover 15 of 18), so the default is the date most assets share at least a week out, and assets without options that day are named under the grid with links to their own pages.
+- The cover is read once on the server and holds no sockets. A cold load is about 35 Derive reads against a limit of 25 per 5 s, so `derive.ts` keeps every read to 20 per 5 s and the later ones wait. The title and tagline show at once; the cards stream in.
+- The small charts draw from `plotOf` in `ranges.ts`, the same geometry as the big chart.
+

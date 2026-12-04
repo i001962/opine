@@ -4,7 +4,20 @@ import { parseExpiries, parseSpecs, slim, type Expiry, type Instrument, type Tic
 /** Server-side reads of Derive's public API. Derive sends no CORS allow-origin, so the browser cannot make these. */
 const API = process.env.DERIVE_API_URL ?? 'https://api.derive.xyz/v3'
 
+// Derive allows 25 public requests per 5 s per IP. This process keeps to 20: a cold cover needs about 35 reads, and the
+// later ones wait their turn instead of failing.
+const sent: number[] = []
+async function turn(): Promise<void> {
+  for (;;) {
+    const now = Date.now()
+    while (sent.length && now - sent[0] >= 5_000) sent.shift()
+    if (sent.length < 20) { sent.push(now); return }
+    await new Promise(resolve => setTimeout(resolve, sent[0] + 5_000 - now))
+  }
+}
+
 async function post(method: string, params: object): Promise<unknown> {
+  await turn()
   const response = await fetch(`${API}/public/${method}`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(params),
     cache: 'no-store', signal: AbortSignal.timeout(10_000),
@@ -16,7 +29,7 @@ async function post(method: string, params: object): Promise<unknown> {
   return body.result
 }
 
-// Derive allows 25 public requests per 5 s per IP. Keys are bounded by listed assets and expiries, and a failed read is not kept.
+// Keys are bounded by listed assets and expiries, and a failed read is not kept.
 // ponytail: one process's memory; a shared cache if this ever runs on more than one instance.
 const held = new Map<string, { until: number; value: Promise<unknown> }>()
 function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
