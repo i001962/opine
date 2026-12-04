@@ -44,7 +44,7 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
   const limit = ready ? ready.cost * (1 + SLIPPAGE) : 0
   const slip = mode === 'take' ? limit - (ready?.cost ?? 0) : 0
   return <section className="trade" aria-label="Your trade">
-    <div className="trade-row">
+    <div className="trade-row trade-setup">
       <label>Back it with <span className="trade-amount">$<input type="number" inputMode="decimal" min="1" step="1" value={amount} onChange={event => { setPressed(false); onAmount(event.target.value) }} /></span></label>
       <span className="trade-mode" role="radiogroup" aria-label="How to trade">
         {([['take', 'Take now'], ['rest', 'Rest']] as const).map(([value, text]) => <label key={value}>
