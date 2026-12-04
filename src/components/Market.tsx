@@ -127,13 +127,13 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, error 
     </h1>
     {problem && <p className="error" role="alert">{problem}</p>}
     {read?.implied && expiry && <section className="market">
-      <DistributionChart ranges={read.implied.ranges} shares={read.implied.shares} now={read.chain.spot || undefined} band={read.band} mine={mine} onMine={setMine} />
       <p className="facts">
         {live ? <span className="live">Live</span> : `Read at ${clock.format(read.chain.readAt)} UTC.`}
         {' '}Settles {fullDay.format(expiry.at * 1000)}, {clock.format(expiry.at * 1000).slice(0, 5)} UTC.
         {/* A shape resting mostly on Derive's model, not on orders, is said up front; the rest waits in the details. */}
         {read.implied.quoted * 2 < read.implied.strikes && <strong> Thin book: {read.implied.quoted} of {read.implied.strikes} strikes have both a bid and an ask.</strong>}
       </p>
+      <DistributionChart ranges={read.implied.ranges} shares={read.implied.shares} now={read.chain.spot || undefined} band={read.band} mine={mine} onMine={setMine} />
       <details className="method">
         <summary>How this is read</summary>
         <ul>
