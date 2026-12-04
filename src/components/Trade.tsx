@@ -67,6 +67,7 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
       const regions = ready.regions.map(region => region.from === null ? `below ${formatPrice(region.to!)}` : region.to === null ? `above ${formatPrice(region.from)}`
         : `${formatPrice(region.from)} to ${formatPrice(region.to)}`).join(', ')
       return <>
+        <div className="trade-view">
         <dl className="trade-stats">
           <div><dt>{mode === 'take' ? 'Max loss' : 'Max loss if all fill'}</dt><dd className="loss">{round(ready.maxLoss + slip)}</dd></div>
           <div><dt>Profit if it ends</dt><dd>{regions || 'nowhere'}</dd></div>
@@ -83,10 +84,12 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
           <line className="trade-zero" x1={left} x2={width - right} y1={y(0)} y2={y(0)} />
           {now !== undefined && now > low && now < high && <line className="trade-now" x1={x(now)} x2={x(now)} y1={top} y2={bottom} />}
           <polyline className="trade-line" points={line} />
-          <text x={left + 4} y={top + 10}>{round(ceiling)}{ceiling < Math.max(...values) || !Number.isFinite(ready.maxProfit) ? ' or more' : ''}</text>
-          <text x={left + 4} y={y(0) - 4}>$0</text>
-          <text x={left + 4} y={bottom - 3}>{round(floor)}</text>
+          <text x={left + 6} y={top + 20}>{round(ceiling)}{ceiling < Math.max(...values) || !Number.isFinite(ready.maxProfit) ? ' or more' : ''}</text>
+          <text x={left + 6} y={y(0) - 6}>$0</text>
+          {/* The loss is stated above; its label is drawn only where it has room under the zero line. */}
+          {bottom - y(0) > 28 && <text x={left + 6} y={bottom - 5}>{round(floor)}</text>}
         </svg>
+        </div>
         <details className="trade-orders">
           <summary>{ready.legs.length} order{ready.legs.length === 1 ? '' : 's'}, {dollars(ready.fees)} in fees</summary>
           <table>
