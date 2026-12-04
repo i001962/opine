@@ -21,7 +21,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
   mine?: Coefficients | null
   onMine?: (mine: Coefficients | null) => void
 }) {
-  const drag = useRef<{ x: number; y: number; width: number; from: Coefficients; median: number } | null>(null)
+  const drag = useRef<{ x: number; y: number; width: number; moved: boolean; from: Coefficients; median: number } | null>(null)
   const element = useRef<SVGSVGElement>(null)
   const descriptionId = useId()
   const dots = `dots${useId().replace(/\W/g, '')}`
@@ -131,30 +131,34 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
         onPointerLeave={event => { if (event.pointerType === 'mouse') setCallout(false) }}
         onPointerDown={event => {
           selectAt(event.clientX)
-          if (!mine || !own || !onMine) return
+          if (!mine || !own || !onMine || event.button !== 0) return
           event.currentTarget.setPointerCapture(event.pointerId)
-          drag.current = { x: event.clientX, y: event.clientY, width: event.currentTarget.getBoundingClientRect().width, from: mine, median: priceCurve(mine).quantile(.5) }
+          drag.current = { x: event.clientX, y: event.clientY, width: event.currentTarget.getBoundingClientRect().width, moved: false, from: mine, median: priceCurve(mine).quantile(.5) }
         }}
         onPointerMove={event => {
           const start = drag.current
           if (!start) return selectAt(event.clientX)
+          // As in Metalog, a press that barely moves is a tap, not a drag.
+          if (!start.moved && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6) return
+          start.moved = true
           // Sideways moves the curve by the same distance on the price axis; up widens it, down narrows it.
           const moved = (event.clientX - start.x) / start.width * width / plotWidth * span
           onMine?.(reshape(start.from, Math.max(.05, 1 + moved / start.median), Math.exp(Math.max(-2, Math.min(2, (start.y - event.clientY) / 140)))))
         }}
         onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} onLostPointerCapture={() => { drag.current = null }}
         onKeyDown={event => {
-          if (mine && onMine && (event.shiftKey || ['ArrowUp', 'ArrowDown'].includes(event.key)) && event.key.startsWith('Arrow')) {
+          // Metalog's keys while a shape is drawn: arrows move it, Shift or up and down change its spread.
+          if (mine && onMine && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
             event.preventDefault()
             const up = ['ArrowUp', 'ArrowRight'].includes(event.key)
-            return onMine(['ArrowUp', 'ArrowDown'].includes(event.key) ? reshape(mine, 1, up ? 1.05 : 1 / 1.05) : reshape(mine, up ? 1.01 : 1 / 1.01, 1))
+            return onMine(event.shiftKey || ['ArrowUp', 'ArrowDown'].includes(event.key) ? reshape(mine, 1, up ? 1.05 : 1 / 1.05) : reshape(mine, up ? 1.015 : 1 / 1.015, 1))
           }
           if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
           event.preventDefault()
           const step = event.key === 'ArrowLeft' ? -1 : 1
           setEdgeAt(curve ? ask(edge + span * .015 * step) : edges[Math.min(edges.length - 1, Math.max(0, edges.indexOf(edge) + step))])
         }}>
-        <desc id={descriptionId}>Bars show the chance of each price range divided by its width; the line is a smooth curve through them. The dashed bars at either end are the tails beyond the listed strikes. Point at a price, or use the arrow keys, to ask the chance of ending at or above it.{mine ? ' Drag your shape to move it, up to widen and down to narrow. Shift and the left or right arrow move it; the up and down arrows change its spread.' : ''}</desc>
+        <desc id={descriptionId}>Bars show the chance of each price range divided by its width; the line is a smooth curve through them. The dashed bars at either end are the tails beyond the listed strikes. Point at a price, or use the arrow keys, to ask the chance of ending at or above it.{mine ? ' Drag your shape to move it, up to widen and down to narrow. Arrow keys move it; Shift and arrow keys change its spread.' : ''}</desc>
         <defs><pattern id={dots} width="7" height="7" patternUnits="userSpaceOnUse">
           <circle cx="2" cy="2" r="1.7" className="dot-a" /><circle cx="5.5" cy="5" r="1.5" className="dot-b" /><circle cx="5" cy="1.5" r=".9" className="dot-c" />
         </pattern></defs>
