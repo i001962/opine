@@ -98,7 +98,7 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 @media (min-width: 1000px) {
   .chart-layout[data-side] { display: grid; grid-template-columns: minmax(0, 1fr) clamp(368px, 34%, 468px); gap: 28px; align-items: start; }
   /* A hairline divides the two, as tall as the taller of them. */
-  .chart-layout[data-side] .chart-side { align-self: stretch; padding-left: 28px; border-left: 1px solid var(--line); }
+  .chart-layout[data-side] .chart-side { align-self: stretch; padding-left: 28px; border-left: 2px solid var(--line); }
   .chart-layout[data-side] .trade { margin-top: 0; }
   .chart-layout[data-side] .trade-view { max-width: none; }
 }
