@@ -70,7 +70,10 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .chart polygon:focus-visible { stroke: var(--ink); stroke-width: 2; }
 .chart-crowd-curve { stroke: var(--cta); stroke-width: 2.2; fill: none; }
 .chart-mine-curve { stroke: var(--blue); stroke-width: 2.8; fill: none; }
-.chart[data-editing] { cursor: grab; touch-action: none; }
+.chart[data-editing] { cursor: grab; -webkit-touch-callout: none; }
+.chart[data-held] { outline: 2px solid var(--blue); outline-offset: 4px; }
+.touch-only { display: none; }
+@media (pointer: coarse) { .touch-only { display: inline; } .mouse-only { display: none; } }
 .chart[data-editing]:active { cursor: grabbing; }
 /* How far each bar could stand inside the book's bids and asks. */
 .chart-band { fill: var(--ink); fill-opacity: .2; }

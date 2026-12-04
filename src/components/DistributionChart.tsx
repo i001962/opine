@@ -21,7 +21,18 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
   mine?: Coefficients | null
   onMine?: (mine: Coefficients | null) => void
 }) {
-  const drag = useRef<{ x: number; y: number; width: number; moved: boolean; from: Coefficients; median: number } | null>(null)
+  const drag = useRef<{ x: number; y: number; width: number; moved: boolean; armed: boolean; timer?: ReturnType<typeof setTimeout>; from: Coefficients; median: number } | null>(null)
+  // A finger must rest on the chart for a moment before it shapes the curve, so a swipe still scrolls the page.
+  const HOLD_MS = 180
+  const [held, setHeld] = useState(false)
+  const release = () => { clearTimeout(drag.current?.timer); drag.current = null; setHeld(false) }
+  useEffect(() => {
+    const chart = element.current
+    // Once the hold has registered, the page must not scroll under the finger. React's own touch listeners cannot stop it.
+    const stay = (event: TouchEvent) => { if (drag.current?.armed && event.cancelable) event.preventDefault() }
+    chart?.addEventListener('touchmove', stay, { passive: false })
+    return () => chart?.removeEventListener('touchmove', stay)
+  }, [])
   const element = useRef<SVGSVGElement>(null)
   const descriptionId = useId()
   const dots = `dots${useId().replace(/\W/g, '')}`
@@ -129,17 +140,22 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
         <span>chance it ends <button type="button" onClick={() => setBelow(!below)}>{below ? 'below' : 'at or above'}</button> {formatPrice(edge)}</span>
         {own?.above && <span className="chart-ask-mine">You say <b>{percent(below ? 1 - own.above(edge, 1) : own.above(edge, 1))}</b></span>}
       </p>
-      <svg ref={element} className="chart" data-editing={shape ? 'true' : undefined} viewBox={`0 0 ${width} ${HEIGHT}`} role="img" aria-label="Probability distribution of the price at expiry" tabIndex={0} aria-describedby={descriptionId}
+      <svg ref={element} className="chart" data-editing={shape ? 'true' : undefined} data-held={held ? 'true' : undefined} viewBox={`0 0 ${width} ${HEIGHT}`} role="img" aria-label="Probability distribution of the price at expiry" tabIndex={0} aria-describedby={descriptionId}
         onPointerLeave={event => { if (event.pointerType === 'mouse') setCallout(false) }}
         onPointerDown={event => {
           selectAt(event.clientX)
           if (!shape || event.button !== 0) return
+          const touch = event.pointerType === 'touch'
+          const start = { x: event.clientX, y: event.clientY, width: event.currentTarget.getBoundingClientRect().width, moved: false, armed: !touch,
+            timer: touch ? setTimeout(() => { start.armed = true; setHeld(true); navigator.vibrate?.(8) }, HOLD_MS) : undefined, from: shape, median: priceCurve(shape).quantile(.5) }
+          drag.current = start
           event.currentTarget.setPointerCapture(event.pointerId)
-          drag.current = { x: event.clientX, y: event.clientY, width: event.currentTarget.getBoundingClientRect().width, moved: false, from: shape, median: priceCurve(shape).quantile(.5) }
         }}
         onPointerMove={event => {
           const start = drag.current
           if (!start) return selectAt(event.clientX)
+          // A finger that moves before the hold registers is scrolling or pointing, not shaping.
+          if (!start.armed) { if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) release(); return }
           // As in Metalog, a press that barely moves is a tap, not a drag.
           if (!start.moved && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6) return
           start.moved = true
@@ -147,7 +163,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
           const moved = (event.clientX - start.x) / start.width * width / plotWidth * span
           onMine?.(reshape(start.from, Math.max(.05, 1 + moved / start.median), Math.exp(Math.max(-2, Math.min(2, (start.y - event.clientY) / 140)))))
         }}
-        onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} onLostPointerCapture={() => { drag.current = null }}
+        onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
         onKeyDown={event => {
           // Metalog's keys while a shape is drawn: arrows move it, Shift or up and down change its spread.
           if (shape && onMine && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
@@ -216,7 +232,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
     </div>
     {onMine && (fit || mine) && <div className="chart-tools">
       {mine && <button type="button" onClick={() => onMine(null)}>Back to the market&apos;s shape</button>}
-      {shape && <span className="hint">Drag the chart to draw your shape. Up widens, down narrows.</span>}
+      {shape && <span className="hint"><span className="touch-only">Hold, then drag </span><span className="mouse-only">Drag the chart </span>to draw your shape. Up widens, down narrows.</span>}
       {own?.widest && Math.abs(own.widest.mine - own.widest.market) >= .005 && <span aria-live="polite">Biggest difference: {own.widest.range.label}. Market {percent(own.widest.market)}, you {percent(own.widest.mine)}.</span>}
     </div>}
     <div className="distribution-selection" role="status" aria-label="Selected range">{selected ? describe(selected.range) : ''}</div>
