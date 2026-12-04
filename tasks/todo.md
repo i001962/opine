@@ -120,5 +120,19 @@ Nothing is signed or sent. The page turns the drawn shape and the amount into th
 - [x] Browser flow on testnet 2026-12-04, driven with a stand-in wallet that signs with the throwaway key: a four-order $100 Take filled from the page ("Done. You paid $94.52."). A real browser wallet and the "Add funds" prompt are still untried.
 - [x] "Your positions" page (`/positions`, linked in the header where trading is on): each asset and date as one trade with its orders, worth and profit; Close asks for one quote for the reverse of every order, shows what you get, and fills on confirm; resting orders listed with Cancel. Checked on testnet in the page: cancel, quote ("Close and get $0.39"), close, funds updated.
 - [x] Resting orders are signed to last until the option settles (the SDK default was five minutes).
+- [x] Hardening pass 2026-12-04 (jango: "fix these"), each checked on testnet in the page with a stand-in wallet unless noted:
+  - Withdraw to the owner's wallet from "Your funds on Derive", signed by the wallet over a wallet-logged-in connection (Derive refuses it from the trading key's connection: "missing required scope: withdraw"). Accepted by Derive; arrival on Sepolia not yet seen.
+  - Funds shown per market group ("BTC, ETH  $9.99"), named as on Derive.
+  - Wallet choice when the browser announces several (EIP-6963), remembered; no mobile wallet link (needs a WalletConnect project id).
+  - A wallet account switch ends the connection everywhere on the page.
+  - A reload reconnects with no prompt when the browser holds the key.
+  - Rest is all or nothing: one label per set, cancelled by label if any order is refused (script-checked path only for the success case).
+  - "Add funds" seen and pressed: a brand-new wallet went deposit, credit (about 100 s), sign-in, trade. Two bugs found and fixed: live ticks reset the step, and a stale quote swapped the button out mid-wait. After a deposit the person presses again on a current price; nothing trades on its own.
+  - Trading key: Derive allows six per wallet and expired ones keep their place, so the key is one per wallet, made from the wallet's signature of a fixed text, allowed for 30 days, options only. Disconnect ends it at Derive.
+  - Script policy (`src/proxy.ts`): per-request nonce, connections only to this site and Derive.
+  - Mainnet USDC guard: the deposit token must be Ethereum's USDC (matches what Derive's mainnet API names today).
+- [x] Codex gpt-6.1-sol, two adversarial passes on the money code (2026-12-04). Fixed: fee allowance held inside the Take ceiling; close fee held to 1.5 times the estimate so "at least" is a floor; account-switch guard on the connection; no trade sent on its own after a deposit; close checks holdings against the quoted snapshot; options-only holdings; fractional strikes; key renewed when under a day is left; Disconnect does not bring back an ended key; withdrawal uses the account's own manager; the charged fee is reported. Tried and dropped: a tighter fee cap on resting orders and a short execution signature (Derive refuses both).
+- [ ] Accepted for now, jango to rule: the trading key cannot be rotated (one fixed key per wallet because of Derive's six-key cap), so a copy stolen from a browser works again whenever the owner next allows the key. Two tabs can still race a close between the re-check and the fill.
+- [x] Hover on both charts reads the chance of ending below and above the pointed price (`chanceEitherSide` in `src/domain/ranges.ts`); tagline "What do we think?".
 - [ ] Fee 2.5% (jango), needs our Derive referral code
 - [ ] jango: real wallet on testnet at port 3022, then one small mainnet trade before the flag goes on

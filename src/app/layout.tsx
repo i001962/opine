@@ -3,7 +3,9 @@ import Link from 'next/link'
 import { TRADING } from '@/lib/derive-wire'
 import './globals.css'
 
-export const metadata: Metadata = { title: 'Opine', description: 'What do you think? See where option prices say an asset will be, and draw where you think it will.' }
+// Every page is rendered per request, so each response carries its own script nonce (see proxy.ts).
+export const dynamic = 'force-dynamic'
+export const metadata: Metadata = { title: 'Opine', description: 'What do we think? See where option prices say an asset will be, and draw where you think it will.' }
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return <html lang="en"><body>

@@ -4,32 +4,38 @@ import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { formatPrice } from '@/domain/ranges'
 import type { Holding, Position, Quote, Resting } from '@/lib/account'
-import { TRADING, fullDay } from '@/lib/derive-wire'
-import { connect, current, owner, trader } from '@/lib/session'
+import { CHAIN_LABEL, TRADING, fullDay } from '@/lib/derive-wire'
+import { Choose, client, connect, current, disconnect, restore, watch, type Found } from '@/lib/session'
 import { dollars, failure } from './Execute'
+import { Wallets } from './Wallets'
 
-// Derive shows a fill or a cancel on the account a moment after accepting it.
+// Derive shows a fill, a cancel or a withdrawal on the account a moment after accepting it.
 const settled = () => new Promise(resolve => setTimeout(resolve, 3_000))
 const signed = (value: number) => `${value < 0 ? '-' : '+'}${dollars(Math.abs(value))}`
 const tone = (value: number) => value > 0 ? 'profit' : value < 0 ? 'loss' : undefined
 /** ETH-20261218-1500-C as its parts. */
 const named = (instrument: string) => {
-  const [asset, date, strike, type] = instrument.split('-')
-  return { asset, date, option: `${formatPrice(Number(strike))} ${type === 'C' ? 'call' : 'put'}`, on: fullDay.format(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(4, 6)) - 1, Number(date.slice(6, 8)))) }
+  // Derive writes a fractional strike with an underscore (0_003).
+  const [asset, date, strike, type] = instrument.split('-'), at = Number(strike.replace('_', '.'))
+  return { asset, date, at, option: `${formatPrice(at)} ${type === 'C' ? 'call' : 'put'}`, on: fullDay.format(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(4, 6)) - 1, Number(date.slice(6, 8)))) }
 }
 
-/** What the person holds on Derive, in the site's words: each trade as its orders, closable whole, and what still waits on the book. */
+/** What the person holds on Derive, in the site's words: each trade as its orders, closable whole, what still waits on the book, and their money with a way out. */
 export function Positions() {
   const [held, setHeld] = useState<Holding[] | null>(null)
   const [status, setStatus] = useState<string | null>(null)
+  const [choice, setChoice] = useState<Found[] | null>(null)
   // The trade being closed: its price once market makers have answered, to confirm or drop.
-  const [closing, setClosing] = useState<{ key: string; text?: string; quote?: Quote } | null>(null)
+  // `legs` is what the quote was asked for: the trade as it stood then.
+  const [closing, setClosing] = useState<{ key: string; text?: string; quote?: Quote; legs?: Position[] } | null>(null)
+  // The account money is being taken out of, and how much.
+  const [out, setOut] = useState<{ id: number; amount: string; text?: string } | null>(null)
 
   const load = useCallback(async () => {
     const session = current()
     if (!session) return
     try {
-      setHeld(await session.lib.holdings(await owner(session), session.signer.address))
+      setHeld(await session.lib.holdings(await client(session), session.signer.address))
       setStatus(null)
     } catch (error) {
       // A wallet that never deposited has no account, which here just means nothing held.
@@ -37,17 +43,23 @@ export function Positions() {
     }
   }, [])
   useEffect(() => {
-    // Already connected on the way here: show at once. Then about every 30 s, not on every tick.
-    const first = setTimeout(load, 0), again = setInterval(load, 30_000)
-    return () => { clearTimeout(first); clearInterval(again) }
+    // A browser that was connected before shows at once, with no prompt. Then about every 30 s, not on every tick.
+    const first = setTimeout(() => restore().then(load, () => {}), 0), again = setInterval(load, 30_000)
+    const unwatch = watch(() => { setHeld(null); setClosing(null); setOut(null); setStatus(null) })
+    return () => { clearTimeout(first); clearInterval(again); unwatch() }
   }, [load])
+
+  async function link(pick?: Found) {
+    setChoice(null)
+    setStatus('Connecting')
+    try { await connect(pick); await load() } catch (error) {
+      if (error instanceof Choose) { setChoice(error.wallets); setStatus(null) } else setStatus(failure(error))
+    }
+  }
 
   if (!TRADING) return <p className="facts">Trading is not switched on here yet.</p>
   if (!held) return <div className="positions">
-    <button type="button" className="cta" disabled={status === 'Connecting'} onClick={async () => {
-      setStatus('Connecting')
-      try { await connect(); await load() } catch (error) { setStatus(failure(error)) }
-    }}>{status === 'Connecting' ? 'Check your wallet' : 'Connect wallet'}</button>
+    {choice ? <Wallets list={choice} onPick={link} /> : <button type="button" className="cta" disabled={status === 'Connecting'} onClick={() => link()}>{status === 'Connecting' ? 'Check your wallet' : 'Connect wallet'}</button>}
     {status && status !== 'Connecting' && <p className="error" role="alert">{status}</p>}
   </div>
 
@@ -61,23 +73,32 @@ export function Positions() {
   const total = (legs: Position[], pick: (leg: Position) => number) => legs.reduce((sum, leg) => sum + pick(leg), 0)
 
   async function price(key: string, subaccountId: number, legs: Position[]) {
-    const session = current()!
+    const session = current()
+    if (!session) return
     try {
       setClosing({ key, text: 'Asking market makers for a price' })
       // Closing is the same orders the other way round, priced and filled as one.
       const reversed = legs.map(leg => ({ instrument: leg.instrument, side: leg.amount > 0 ? 'sell' as const : 'buy' as const, amount: Math.abs(leg.amount), price: leg.mark }))
-      const quote = await session.lib.ask(await trader(session), subaccountId, reversed)
-      setClosing(!quote ? { key, text: 'No market maker quoted this just now.' } : 'refused' in quote ? { key, text: quote.refused } : { key, quote })
+      const quote = await session.lib.ask(await client(session), subaccountId, reversed)
+      setClosing(!quote ? { key, text: 'No market maker quoted this just now.' } : 'refused' in quote ? { key, text: quote.refused } : { key, quote, legs })
     } catch (error) {
       setClosing({ key, text: failure(error) })
     }
   }
   async function confirm(subaccountId: number) {
-    const session = current()!, quote = closing?.quote
-    if (!closing || !quote) return
+    const session = current(), quote = closing?.quote, legs = closing?.legs
+    if (!session || !closing || !quote || !legs) return
     try {
       setClosing({ key: closing.key, text: 'Closing' })
-      await session.lib.fill(await trader(session), subaccountId, quote)
+      // The quote sells and buys fixed amounts. If the trade changed since (another tab closed it), filling it would open a new position the other way.
+      const fresh = await session.lib.holdings(await client(session), session.signer.address)
+      const now = new Map(fresh.find(account => account.subaccountId === subaccountId)?.positions.map(leg => [leg.instrument, leg.amount]))
+      if (now.size !== legs.length || legs.some(leg => now.get(leg.instrument) !== leg.amount)) {
+        await session.lib.withdraw(await client(session), subaccountId, quote.rfqId)
+        setHeld(fresh)
+        return setClosing({ key: closing.key, text: 'This trade changed. Press Close again.' })
+      }
+      await session.lib.fill(await client(session), subaccountId, quote)
       await settled()
       setClosing(null)
       await load()
@@ -85,31 +106,51 @@ export function Positions() {
       setClosing({ key: closing.key, text: failure(error) })
     }
   }
+  async function keep(subaccountId: number, quote: Quote) {
+    const session = current()
+    setClosing(null)
+    if (session) await session.lib.withdraw(await client(session), subaccountId, quote.rfqId)
+  }
   async function drop(subaccountId: number, order: Resting) {
-    const session = current()!
-    try { await session.lib.cancel(await trader(session), subaccountId, order); await settled(); await load() } catch (error) { setStatus(failure(error)) }
+    const session = current()
+    if (!session) return
+    try { await session.lib.cancel(await client(session), subaccountId, order); await settled(); await load() } catch (error) { setStatus(failure(error)) }
+  }
+  async function takeOut(account: Holding) {
+    const session = current(), amount = Number(out?.amount)
+    if (!session || !out) return
+    if (!(amount > 0 && amount <= account.usdc)) return setOut({ ...out, text: `Enter up to ${dollars(account.usdc)}.` })
+    try {
+      setOut({ ...out, text: 'Confirm in your wallet' })
+      await session.lib.withdrawUsdc(session.signer, account.subaccountId, amount)
+      await settled()
+      setOut(null)
+      setStatus(`${dollars(amount)} is on its way to your wallet on ${CHAIN_LABEL}. This can take a while.`)
+      setHeld(await session.lib.holdings(await client(session), session.signer.address))
+    } catch (error) {
+      setOut({ ...out, text: failure(error) })
+    }
   }
 
   return <div className="positions">
-    <p className="facts">Funds on Opine: <strong>{dollars(held.reduce((sum, account) => sum + account.usdc, 0))}</strong></p>
-    {status && <p className="error" role="alert">{status}</p>}
+    {status && <p className="positions-note" role="status">{status}</p>}
     {trades.size === 0 && waiting.length === 0 && <p>Nothing yet. <Link href="/">Pick a market</Link> and draw what you think.</p>}
     {[...trades].map(([key, trade]) => {
-      const mine = closing?.key === key ? closing : null, back = mine?.quote ? -(mine.quote.cost + mine.quote.fee) : 0
+      const mine = closing?.key === key ? closing : null, back = mine?.quote ? -mine.quote.most : 0
       return <section key={key} aria-label={`${trade.asset} on ${trade.on}`}>
         <header>
           <h2><Link href={`/?asset=${trade.asset}&expiry=${trade.date}`}>{trade.asset}</Link> on {trade.on}</h2>
           <span>Worth <b>{dollars(total(trade.legs, leg => leg.value))}</b></span>
           <span>Profit <b className={tone(total(trade.legs, leg => leg.profit))}>{signed(total(trade.legs, leg => leg.profit))}</b></span>
           {mine?.quote ? <span className="positions-confirm">
-            <button type="button" className="cta" onClick={() => confirm(trade.subaccountId)}>{back >= 0 ? `Close and get ${dollars(back)}` : `Close for ${dollars(-back)}`}</button>
-            <button type="button" className="quiet" onClick={() => { const session = current()!; session.lib.withdraw(session.trader!, trade.subaccountId, mine.quote!.rfqId); setClosing(null) }}>Keep</button>
+            <button type="button" className="cta" onClick={() => confirm(trade.subaccountId)}>{back >= 0 ? `Close and get at least ${dollars(back)}` : `Close for at most ${dollars(-back)}`}</button>
+            <button type="button" className="quiet" onClick={() => keep(trade.subaccountId, mine.quote!)}>Keep</button>
           </span> : <button type="button" className="quiet" disabled={!!mine?.text && !/\.$/.test(mine.text)} onClick={() => price(key, trade.subaccountId, trade.legs)}>Close</button>}
         </header>
         {mine?.text && <p className="positions-note" role="status">{mine.text}</p>}
         <table>
           <thead><tr><th scope="col">Option</th><th scope="col">Amount</th><th scope="col">Paid</th><th scope="col">Now</th><th scope="col">Worth</th><th scope="col">Profit</th></tr></thead>
-          <tbody>{trade.legs.map(leg => <tr key={leg.instrument}>
+          <tbody>{trade.legs.toSorted((a, b) => named(a.instrument).at - named(b.instrument).at).map(leg => <tr key={leg.instrument}>
             <td>{named(leg.instrument).option}</td>
             <td className={leg.amount > 0 ? 'profit' : 'loss'}>{leg.amount > 0 ? '+' : ''}{leg.amount}</td>
             <td>{dollars(leg.paid)}</td><td>{dollars(leg.mark)}</td><td>{dollars(leg.value)}</td>
@@ -130,5 +171,25 @@ export function Positions() {
         </tr>)}</tbody>
       </table>
     </section>}
+    {held.length > 0 && <section aria-label="Your funds on Derive">
+      <header><h2>Your funds on Derive</h2></header>
+      <table className="positions-funds">
+        <thead><tr><th scope="col">Trades</th><th scope="col">USDC</th><th scope="col"><span className="visually-hidden">Withdraw</span></th></tr></thead>
+        <tbody>{held.map(account => {
+          const mine = out?.id === account.subaccountId ? out : null, waits = mine?.text === 'Confirm in your wallet'
+          return <tr key={account.subaccountId}>
+            <td>{account.assets.join(', ') || 'Other'}</td>
+            <td>{dollars(account.usdc)}</td>
+            <td>{mine ? <span className="positions-confirm">
+              <label className="positions-out">$<input aria-label="Dollars to withdraw" type="number" inputMode="decimal" min="0" max={account.usdc} step="1" value={mine.amount} onChange={event => setOut({ id: mine.id, amount: event.target.value })} /></label>
+              <button type="button" className="cta" disabled={waits} onClick={() => takeOut(account)}>{waits ? mine.text : 'Withdraw to your wallet'}</button>
+              <button type="button" className="quiet" disabled={waits} onClick={() => setOut(null)}>Keep</button>
+              {!waits && <small role="status">{mine.text ?? 'Derive charges up to $1.'}</small>}
+            </span> : account.usdc > 0 && <button type="button" className="quiet" onClick={() => setOut({ id: account.subaccountId, amount: String(Math.floor(account.usdc)) })}>Withdraw</button>}</td>
+          </tr>
+        })}</tbody>
+      </table>
+    </section>}
+    <p className="positions-end"><button type="button" className="quiet" onClick={() => disconnect().catch(error => setStatus(failure(error)))}>Disconnect</button> Ends Opine&apos;s permission to trade for you, within six minutes.</p>
   </div>
 }

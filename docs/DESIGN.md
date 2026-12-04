@@ -112,3 +112,19 @@ Still open: whose Derive account trades (the user's own wallet with a session ke
 - The cover leads with ETH then BTC, then the most orderly books (`byOrderliness`). Markets no curve fits, or with no options that day, are named under the grid.
 - Loading: ghosts of the page's own layout with a sheen (`Ghosts.tsx`) stand in under each Suspense boundary, and content fades in over them. The trade form shows before a shape is drawn, with nothing to send.
 
+## Accounts and money (2026-12-04)
+
+The person's own wallet and their own Derive account do everything; no server of ours holds a key or a dollar.
+
+- **Wallet:** the browser's wallet, chosen from those that announce themselves. A change of account ends the connection.
+- **Trading key:** one per wallet, made from the wallet's signature of a fixed text, so every browser arrives at the same key. Derive allows a wallet six keys and expired ones keep their place, which rules out a fresh key per browser. It is allowed for 30 days (Derive will not let an order outlive the key that signed it, so this is also how long a resting order can wait before the wallet renews the key), for options only, on the book and by quote request. It cannot withdraw or transfer. It is kept in the browser's storage; "Disconnect" ends it at Derive.
+- **Sign-in:** the key's connection reads the account and trades. The wallet logs in itself only to allow the key, to end it, and to withdraw; Derive refuses those from the key's connection.
+- **Accounts:** Derive keeps markets in groups, each with its own account and its own USDC. The asset on screen decides the account.
+- **Deposit:** one USDC transfer on Ethereum to the deposit address Derive registers for that account. Credit takes a minute or two. Nothing trades on its own afterwards.
+- **Take:** one quote request for all orders with the total cost ceiling; filled whole or not at all.
+- **Rest:** post-only orders signed to last until settlement or the key's end, whichever is first, under one label; if one is refused the set is cancelled.
+- **Close:** one quote request for the reverse of every option held on that asset and date, shown before it is filled.
+- **Withdraw:** a wallet-signed action paying out to the owner's own wallet. Derive charges up to $1.
+- **Script policy:** `src/proxy.ts` sends a nonce-based policy on every page; the page may connect only to itself and Derive.
+- **Testing:** `scripts/testnet-walk.ts` walks all of it on Derive's testnet with a throwaway key and refuses to run on mainnet.
+

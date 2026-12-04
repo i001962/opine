@@ -43,6 +43,8 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
 }) {
   const clip = `pnl${useId().replace(/\W/g, '')}`
   const [pressed, setPressed] = useState(false)
+  // A sign-in, deposit or order under way keeps its button in place even if the quote goes stale meanwhile.
+  const [engaged, setEngaged] = useState(false)
   // The price under the pointer on the profit drawing, to read the outcome there.
   const [probe, setProbe] = useState<number | null>(null)
   const ready = prepared && 'legs' in prepared ? prepared : null
@@ -81,9 +83,9 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
       const area = `${x(low)},${y(0)} ${line} ${x(high)},${y(0)}`
       const regions = ready.regions.map(region => region.from === null ? `below ${formatPrice(region.to!)}` : region.to === null ? `above ${formatPrice(region.from)}`
         : `${formatPrice(region.from)} to ${formatPrice(region.to)}`).join(', ')
-      // What is sent is exactly the prepared orders. A new quote starts the sending afresh.
+      // What is sent is exactly the prepared orders, as they stand when the button is pressed. Live price ticks must not restart a sign-in or a deposit under way.
       const sendingLegs = ready.legs.map(leg => ({ instrument: leg.option.name, side: leg.side, amount: leg.amount, price: leg.price }))
-      const asset = ready.legs[0]?.option.name.split('-')[0] ?? '', sending = `${mode}|${sendingLegs.map(leg => `${leg.instrument}${leg.side}${leg.amount}`).join()}`
+      const asset = ready.legs[0]?.option.name.split('-')[0] ?? ''
       return <>
         <div className="trade-view">
         <dl className="trade-stats">
@@ -136,15 +138,15 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
           </table>
         </details>
         {mode === 'rest' ? <div className="trade-row">
-          {TRADING ? <Execute key={sending} label={`Post ${ready.legs.length} resting order${ready.legs.length === 1 ? '' : 's'}`} asset={asset} mode="rest" legs={sendingLegs} needs={ready.maxLoss} ceiling={ready.maxLoss} tick={tick} /> : <>
+          {TRADING ? <Execute key={mode} label={`Post ${ready.legs.length} resting order${ready.legs.length === 1 ? '' : 's'}`} asset={asset} mode="rest" legs={sendingLegs} needs={ready.maxLoss} ceiling={ready.maxLoss} tick={tick} /> : <>
             <button type="button" onClick={() => setPressed(true)}>Post {ready.legs.length} resting order{ready.legs.length === 1 ? '' : 's'}</button>
             {pressed && <span role="status">Trading is not connected yet. Nothing was sent.</span>}
           </>}
-        </div> : live != null && live <= limit ? <div className="trade-row">
+        </div> : engaged || (live != null && live <= limit) ? <div className="trade-row">
           {/* One price: what these orders cost this second. The line under it is the promise that goes with it. */}
-          {TRADING ? <Execute key={sending} label={`Take now for ${dollars(live)}`} asset={asset} mode="take" legs={sendingLegs} needs={limit} ceiling={limit} tick={tick}
+          {TRADING ? <Execute key={mode} label={`Take now for ${dollars(live ?? ready.cost)}`} asset={asset} mode="take" legs={sendingLegs} needs={limit} ceiling={limit} tick={tick} onEngaged={setEngaged}
             note={<span className="trade-live">The price moves with the market. You never pay more than <b>{dollars(limit)}</b>.</span>} /> : <>
-            <button type="button" onClick={() => setPressed(true)}>Take now for {dollars(live)}</button>
+            <button type="button" onClick={() => setPressed(true)}>Take now for {dollars(live ?? ready.cost)}</button>
             <span className="trade-live" role={pressed ? 'status' : undefined}>{pressed ? 'Trading is not connected yet. Nothing was sent.' : <>The price moves with the market. You never pay more than <b>{dollars(limit)}</b>.</>}</span>
           </>}
         </div> : <div className="trade-row">

@@ -175,6 +175,14 @@ export function smoothShareAtOrAbove(ranges: readonly RangeBin[], shares: readon
   return (shareAtOrAbove(ranges, shares, upper) + shares[ranges.indexOf(bin)] * inside) / total
 }
 
+/** The chance the price ends below `price` and above it, as the chart reads it: exact at each strike, the curve's shape between. */
+export function chanceEitherSide(ranges: readonly RangeBin[], shares: readonly number[], curve: PriceCurve, price: number): { below: string; above: string } {
+  const above = smoothShareAtOrAbove(ranges, shares, curve.cdf, price)
+  return { below: formatChance(1 - above), above: formatChance(above) }
+}
+/** A chance as a whole percent, with the ends kept honest: never 0% or 100% for something that can happen. */
+export const formatChance = (share: number) => share < .005 ? 'under 1%' : share > .995 ? 'over 99%' : `${Math.round(share * 100)}%`
+
 /** The plot runs past the outermost strikes to where the curve leaves this much chance, at most this share of the strike span. */
 const TAIL_CHANCE = .005, TAIL_REACH = .25
 

@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Coefficients } from '@/domain/distribution'
 import { costNow, prepare, restLimit, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type Prepared, type Refusal, type Specs } from '@/domain/orders'
-import { densityLine, formatPrice, lean, middleSlope, movedShareAtOrAbove, peak as sharpened, plotOf, tilt, priceCurve, reshape, type RangeBin } from '@/domain/ranges'
+import { densityLine, formatPrice, lean, middleSlope, movedShareAtOrAbove, peak as sharpened, plotOf, tilt, priceCurve, reshape, type RangeBin, chanceEitherSide, formatChance } from '@/domain/ranges'
 
 import { Trade } from './Trade'
 
@@ -85,6 +85,8 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
   }, [])
   const { edges, fit, curve, low, high, bars, line, marketPeak } = useMemo(() => plotOf(ranges, shares), [ranges, shares])
   const market = curve
+  // The price under a mouse pointer, to read the chance of ending either side of it.
+  const [probe, setProbe] = useState<number | null>(null)
   const own = useMemo(() => {
     if (!mine) return null
     const curve = priceCurve(mine)
@@ -188,7 +190,12 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
           drag.current = start
           event.currentTarget.setPointerCapture(event.pointerId)
         }}
+        onPointerLeave={() => setProbe(null)}
         onPointerMove={event => {
+          if (event.pointerType !== 'touch') {
+            const bounds = event.currentTarget.getBoundingClientRect()
+            setProbe(clamp(low + ((event.clientX - bounds.left) / bounds.width * width - plotLeft) / plotWidth * span))
+          }
           if (fingers.current.has(event.pointerId)) fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
           if (pinch.current) {
             // Fingers side by side squeeze the width; one above the other stretch the middle taller or press it flat.
@@ -272,7 +279,13 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
           x={x(tick)} y={HEIGHT - 28} textAnchor={x(tick) < 40 ? 'start' : x(tick) > width - 40 ? 'end' : 'middle'}>
           {formatPrice(tick)}
         </text>)}
-        <text x={plotLeft + plotWidth / 2} y={HEIGHT - 6} textAnchor="middle">Price at expiry (USD)</text>
+        {probe !== null && market ? (() => {
+          const sides = chanceEitherSide(ranges, shares, market, probe), mineAbove = own?.above?.(probe, 0)
+          return <g pointerEvents="none">
+            <line className="chart-probe" x1={x(probe)} x2={x(probe)} y1={axis} y2={TOP} />
+            <text className="chart-read" x={plotLeft + plotWidth / 2} y={HEIGHT - 6} textAnchor="middle">{formatPrice(probe)}: {sides.below} below, {sides.above} above{mineAbove !== undefined && `. You say ${formatChance(mineAbove)} above`}</text>
+          </g>
+        })() : <text x={plotLeft + plotWidth / 2} y={HEIGHT - 6} textAnchor="middle">Price at expiry (USD)</text>}
       </svg>
     </div>
     <div className="distribution-legend">

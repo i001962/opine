@@ -220,6 +220,8 @@ body:has(.cover) main { padding-top: 0; }
 .mini text { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
 .mini .chart-crowd-curve { stroke-width: 2; stroke-linejoin: round; }
 .mini-now { stroke: var(--accent); stroke-width: 1.5; }
+.mini-probe, .chart-probe { stroke: var(--ink); stroke-opacity: .5; stroke-width: 1; }
+.mini .mini-at, .chart .chart-read { fill: var(--ink); font-weight: 650; }
 .cover-absent { margin: 18px 0 0; font-size: 13px; color: var(--muted); }
 .cover-absent a { color: var(--ink); text-underline-offset: 2px; }
 
@@ -263,3 +265,14 @@ body:has(.cover) main { padding-top: 0; }
 .positions td .quiet { padding: 4px 12px; font-size: 13px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 640px) { .positions :is(th, td):nth-child(3), .positions :is(th, td):nth-child(4) { display: none; } }
+.positions-funds td:first-child { color: var(--muted); }
+.positions-funds .positions-confirm { flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+.positions-funds small { flex-basis: 100%; color: var(--muted); }
+.positions-out { font: 600 18px/1 var(--serif); }
+.positions-out input { font: inherit; color: inherit; width: 7ch; background: none; border: 0; border-bottom: 1px solid var(--ink); padding: 2px 0; }
+.positions-confirm .cta { padding: 7px 16px; }
+.positions-end { margin-top: 44px; font-size: 13px; color: var(--muted); }
+.positions-end .quiet { padding: 4px 12px; font-size: 13px; margin-right: 8px; }
+.wallets { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.wallets .quiet { display: inline-flex; align-items: center; gap: 8px; }
+.trade-add { display: inline-flex; align-items: baseline; gap: 4px; }
