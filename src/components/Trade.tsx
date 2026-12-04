@@ -37,19 +37,19 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
   high: number
   now?: number
 }) {
-  const group = useId(), clip = `pnl${useId().replace(/\W/g, '')}`
+  const title = useId(), clip = `pnl${useId().replace(/\W/g, '')}`
   const [pressed, setPressed] = useState(false)
   const ready = 'legs' in prepared ? prepared : null
   // A Take is sent with this ceiling on its total cost: the quote plus the allowed slip. The loss cannot pass it.
   const limit = ready ? ready.cost * (1 + SLIPPAGE) : 0
   const slip = mode === 'take' ? limit - (ready?.cost ?? 0) : 0
-  return <section className="trade" aria-label="Your trade">
+  return <section className="trade" aria-labelledby={title}>
+    <h2 id={title}>Make your move</h2>
     <div className="trade-row trade-setup">
-      <span className="trade-mode" role="radiogroup" aria-label="How to trade">
-        {([['take', 'Take now'], ['rest', 'Rest']] as const).map(([value, text]) => <label key={value}>
-          <input type="radio" name={group} checked={mode === value} onChange={() => { setPressed(false); onMode(value) }} />{text}
-        </label>)}
-      </span>
+      <select className="trade-mode" aria-label="How to trade" value={mode} onChange={event => { setPressed(false); onMode(event.target.value as 'take' | 'rest') }}>
+        <option value="take">Take now</option>
+        <option value="rest">Rest</option>
+      </select>
       <label>Order amount <span className="trade-amount">$<input type="number" inputMode="decimal" min="1" step="1" value={amount} onChange={event => { setPressed(false); onAmount(event.target.value) }} /></span></label>
       <span className="hint">{mode === 'take' ? 'Fills at the book\'s prices when you press, within your limit.' : 'Posts your own prices. You pay only if someone sells to you.'}</span>
     </div>
