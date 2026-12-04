@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Coefficients } from '@/domain/distribution'
-import { expectedPayoff, prepare, targetAtStrikes, volAtPrice, type BookOption, type Specs } from '@/domain/orders'
+import { prepare, restLimit, targetAtStrikes, volAtPrice, type BookOption, type Specs } from '@/domain/orders'
 import { binForOutcome, fitShares, formatPrice, movedShareAtOrAbove, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove, type RangeBin } from '@/domain/ranges'
 
 import { Trade } from './Trade'
@@ -12,7 +12,7 @@ const LEFT = 8, RIGHT = 8, TOP = 24, BOTTOM = 51
 const TAIL_CHANCE = .005, TAIL_REACH = .25
 
 /** Metalog's PositionChart over prices: the market's share per range, a curve fitted through it, and the user's own curve. */
-export function DistributionChart({ ranges, shares, now, band, mine, onMine, book, specs, reprice }: {
+export function DistributionChart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, forward, years }: {
   ranges: RangeBin[]
   /** Probability per range. */
   shares: number[]
@@ -28,6 +28,9 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
   specs?: Specs
   /** Shares per range if these options' best bids stood at these vols. */
   reprice?: (bids: Record<string, number>) => number[] | null
+  /** The expiry's forward price and the years left to it. */
+  forward?: number
+  years?: number
 }) {
   const drag = useRef<{ x: number; y: number; width: number; moved: boolean; armed: boolean; timer?: ReturnType<typeof setTimeout>; from: Coefficients; median: number } | null>(null)
   // A finger must rest on the chart for a moment before it shapes the curve, so a swipe still scrolls the page.
@@ -108,17 +111,13 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
   const trade = useMemo(() => {
     if (!mine || !market || !own?.shares || !book || !specs || !now) return null
     const user = priceCurve(mine)
-    // The user's own price for an option: its mark, moved by what their shape adds to its expected payoff, floored to
-    // a tick and kept a tick under the ask so the order waits on the book.
-    const limit = (option: BookOption) => {
-      const fair = option.mark + expectedPayoff(user, option.type, option.strike) - expectedPayoff(market, option.type, option.strike)
-      return Math.floor(Math.min(fair, option.ask > 0 ? option.ask - specs.tick : fair) / specs.tick + 1e-9) * specs.tick
-    }
-    const prepared = prepare({ knots: targetAtStrikes(ranges, shares, own.shares), book, specs, spot: now, amount: Number(amount), mode, limit })
-    // Resting buys become the best bids, which is how they move the shape everyone sees.
-    const after = mode === 'rest' && 'legs' in prepared ? reprice?.(Object.fromEntries(prepared.legs.map(leg => [leg.option.name, volAtPrice(leg.option, leg.price)]))) ?? null : null
+    const prepared = prepare({ knots: targetAtStrikes(ranges, shares, own.shares), book, specs, spot: now, amount: Number(amount), mode, limit: option => restLimit(option, user, market, specs.tick) })
+    // Resting buys become the best bids, which is how they move the shape everyone sees. If any bid's vol cannot be
+    // found, the moved shape is withheld.
+    const bids = mode === 'rest' && 'legs' in prepared && forward && years ? prepared.legs.map(leg => [leg.option.name, volAtPrice(leg.option, leg.price, forward, years)] as const) : []
+    const after = bids.length && bids.every(([, vol]) => vol > 0) ? reprice?.(Object.fromEntries(bids)) ?? null : null
     return { prepared, after }
-  }, [mine, market, own, book, specs, now, ranges, shares, amount, mode, reprice])
+  }, [mine, market, own, book, specs, now, ranges, shares, amount, mode, reprice, forward, years])
   // The user's shape starts as the market's: the first drag or arrow key makes it theirs, with nothing to switch on.
   const shape = onMine ? mine ?? fit : null
   // The user's curve may stand up to twice as tall as the market before it runs off the top.
@@ -264,7 +263,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
       {own?.widest && Math.abs(own.widest.mine - own.widest.market) >= .005 && <span aria-live="polite">Biggest difference: {own.widest.range.label}. Market {percent(own.widest.market)}, you {percent(own.widest.mine)}.</span>}
     </div>}
     {mine && onMine && trade && <Trade prepared={trade.prepared} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
-      x={x} width={width} left={LEFT} right={RIGHT} low={low} high={high} now={now} />}
+      tick={specs?.tick ?? .01} x={x} width={width} left={LEFT} right={RIGHT} low={low} high={high} now={now} />}
     <div className="distribution-selection" role="status" aria-label="Selected range">{selected ? describe(selected.range) : ''}</div>
   </>
 }

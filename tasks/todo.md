@@ -92,4 +92,4 @@ Nothing is signed or sent. The page turns the drawn shape and the amount into th
 - [x] Rest: buy-only (convex) version at the user's own fair price, and the resulting shape
 - [x] `Trade` panel: amount, Take or Rest, stats, profit and loss from the legs, order list, final button
 - [x] `npm run check`, browser pass
-- [ ] Codex review, fixes applied
+- [x] Codex review, fixes applied (verdict 'fix before accepting', six findings, all taken: worst case of the rounded orders held to the amount, prices chosen after final sides, quotes checked per order, break-even past the last strike, a real vol inversion for resting bids, limit prices at tick precision; pricing rules moved into the domain)

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { decompose, prepare, volAtPrice, type BookOption, type Knot } from '@/domain/orders'
-import { impliedDistribution, normalCdf, type OptionQuote } from '@/domain/implied'
+import { impliedDistribution, normalCdf, sharesWithBids, type OptionQuote } from '@/domain/implied'
 import { CURVE_TOLERANCE, curveFromShares, fitShares, movedShareAtOrAbove, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
 import { parseChain, parseExpiries } from '@/lib/derive-wire'
 
@@ -110,6 +110,16 @@ describe('a live Derive chain (ETH, 25 Dec 2026, read 2026-12-04)', () => {
     expect(tails(wide.shares)).toBeGreaterThan(tails(result.shares))
   })
 
+  it('moves the shape when a resting bid is raised, on the same ranges', () => {
+    const edges = rangeEdges(result.ranges)
+    const call = chain.quotes.find(quote => quote.strike === 1700 && quote.type === 'C')!
+    const moved = sharesWithBids(chain, edges, { [call.name!]: call.askIv + .01 })!
+    expect(moved).toHaveLength(result.shares.length)
+    expect(moved.reduce((sum, share) => sum + share, 0)).toBeCloseTo(1, 12)
+    expect(moved.some((share, index) => Math.abs(share - result.shares[index]) > 1e-4)).toBe(true)
+    expect(sharesWithBids(chain, edges, {})).toEqual(result.shares)
+  })
+
   it('keeps a moved and stretched curve a distribution', () => {
     const fit = fitShares(result.ranges, result.shares)!
     const before = priceCurve(fit), after = priceCurve(reshape(fit, 1.1, 1.5))
@@ -200,10 +210,49 @@ describe('prepared orders', () => {
     expect(prepare({ knots: strikes.map(strike => ({ strike, value: 0 })), book, specs, spot: 1000, amount: 500, mode: 'take' })).toEqual({ refused: 'agrees' })
   })
 
-  it('reads a vol off the line through bid, mark and ask', () => {
-    const option = book[0]
-    expect(volAtPrice(option, option.mark)).toBeCloseTo(.6, 9)
-    expect(volAtPrice(option, (option.mark + option.ask) / 2)).toBeCloseTo(.605, 9)
+  it('finds the vol a price stands for', () => {
+    const option = book.find(item => item.strike === 1000 && item.type === 'C')!
+    expect(volAtPrice(option, option.mark, 1000, .25)).toBeCloseTo(.6, 6)
+    expect(volAtPrice({ ...option, bid: 0, ask: 0 }, 140, 1000, .25)).toBeCloseTo(.7055, 3)
+    expect(volAtPrice(option, 0, 1000, .25)).toBe(0)
+  })
+
+  // Codex's cases, 2026-12-04.
+  it('holds the worst case of the rounded orders to the amount', () => {
+    const quotes = { 1000: [98, 100], 1100: [63, 65], 1200: [38.5, 40.5] } as Record<number, number[]>
+    const tight: BookOption[] = Object.entries(quotes).map(([strike, [bid, ask]]) => ({ name: `C${strike}`, strike: Number(strike), type: 'C', bid, ask, bidSize: 1e6, askSize: 1e6, mark: (bid + ask) / 2, bidIv: 0, askIv: 0, markIv: 0 }))
+    const taken = prepare({ knots: [{ strike: 1000, value: 0 }, { strike: 1100, value: 1 }, { strike: 1200, value: 0 }], book: tight, specs, spot: 1000, amount: 100, mode: 'take' })
+    if (!('legs' in taken)) throw new Error(taken.refused)
+    expect(taken.maxLoss).toBeLessThanOrEqual(100)
+    expect(Math.min(taken.pnl(0), taken.pnl(1000), taken.pnl(1100), taken.pnl(1200), taken.pnl(9999))).toBeCloseTo(-taken.maxLoss, 9)
+  })
+
+  it('prices every order on the side it ends up on', () => {
+    const quotes = { 200: [18, 22], 220: [11, 15], 240: [6, 10], 260: [3, 7] } as Record<number, number[]>
+    const nvda: BookOption[] = Object.entries(quotes).map(([strike, [bid, ask]]) => ({ name: `C${strike}`, strike: Number(strike), type: 'C', bid, ask, bidSize: 1e6, askSize: 1e6, mark: (bid + ask) / 2, bidIv: 0, askIv: 0, markIv: 0 }))
+    const taken = prepare({ knots: [{ strike: 200, value: 0 }, { strike: 220, value: 5 }, { strike: 240, value: .01 }, { strike: 260, value: .011 }], book: nvda, specs: { ...specs, tick: .01, step: 1, minimum: 1 }, spot: 200, amount: 40, mode: 'take' })
+    if ('legs' in taken) {
+      expect(taken.legs.every(leg => leg.price === (leg.side === 'buy' ? leg.option.ask : leg.option.bid))).toBe(true)
+      expect(taken.maxLoss).toBeLessThanOrEqual(40)
+    }
+  })
+
+  it('uses one-sided quotes on the side each order needs', () => {
+    const oneSided: BookOption[] = [{ name: 'C1000', strike: 1000, type: 'C', bid: 0, ask: 100, bidSize: 0, askSize: 1e6, mark: 99, bidIv: 0, askIv: 0, markIv: 0 },
+      { name: 'C1100', strike: 1100, type: 'C', bid: 60, ask: 0, bidSize: 1e6, askSize: 0, mark: 61, bidIv: 0, askIv: 0, markIv: 0 }]
+    const taken = prepare({ knots: [{ strike: 1000, value: 0 }, { strike: 1100, value: 1 }], book: oneSided, specs, spot: 1000, amount: 100, mode: 'take' })
+    if (!('legs' in taken)) throw new Error(taken.refused)
+    expect(taken.legs.map(leg => leg.side)).toEqual(['buy', 'sell'])
+  })
+
+  it('finds a break-even far past the last strike', () => {
+    const deep: BookOption[] = [{ name: 'C200', strike: 200, type: 'C', bid: 799, ask: 801, bidSize: 1e6, askSize: 1e6, mark: 800, bidIv: 0, askIv: 0, markIv: 0 },
+      { name: 'C300', strike: 300, type: 'C', bid: 699, ask: 701, bidSize: 1e6, askSize: 1e6, mark: 700, bidIv: 0, askIv: 0, markIv: 0 }]
+    const rested = prepare({ knots: [{ strike: 200, value: 0 }, { strike: 300, value: 1 }], book: deep, specs, spot: 1000, amount: 100, mode: 'rest', limit: () => 800 })
+    if (!('legs' in rested)) throw new Error(rested.refused)
+    expect(rested.regions).toHaveLength(1)
+    expect(rested.regions[0].from).toBeGreaterThan(1000)
+    expect(rested.pnl(rested.regions[0].from!)).toBeCloseTo(0, 6)
   })
 })
 

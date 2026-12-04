@@ -1,4 +1,4 @@
-import type { OptionQuote } from './implied'
+import { normalCdf, type OptionQuote } from './implied'
 import { rangeEdges, type PriceCurve, type RangeBin } from './ranges'
 
 /** One listed option as the book shows it now. Prices are USD per contract; 0 means that side is empty. */
@@ -97,14 +97,40 @@ export function expectedPayoff(curve: PriceCurve, type: 'C' | 'P', strike: numbe
   return sum / 400
 }
 
-/** The vol a price on this option stands for, read off the line through its bid, mark and ask. 0 if fewer than two are known. */
-export function volAtPrice(option: BookOption, price: number): number {
-  const anchors = [[option.bid, option.bidIv], [option.mark, option.markIv], [option.ask, option.askIv]]
-    .filter(([at, iv]) => at > 0 && iv > 0).sort((a, b) => a[0] - b[0])
-  if (anchors.length < 2) return 0
-  const upper = Math.max(1, anchors.findIndex(([at]) => at >= price) < 0 ? anchors.length - 1 : anchors.findIndex(([at]) => at >= price))
-  const [[lowAt, lowIv], [highAt, highIv]] = [anchors[upper - 1], anchors[upper]]
-  return highAt > lowAt ? lowIv + (Math.min(highAt, Math.max(lowAt, price)) - lowAt) / (highAt - lowAt) * (highIv - lowIv) : lowIv
+/** An option's price before discounting, from its vol (Black 76). */
+function black(type: 'C' | 'P', forward: number, strike: number, years: number, vol: number): number {
+  const root = vol * Math.sqrt(years), d1 = (Math.log(forward / strike) + root * root / 2) / root
+  const call = forward * normalCdf(d1) - strike * normalCdf(d1 - root)
+  return type === 'C' ? call : call - forward + strike
+}
+
+/**
+ * The vol a price on this option stands for, in Derive's own terms: the vol that prices it, shifted by whatever
+ * separates Derive's mark vol from the vol that prices its mark. 0 when it cannot be found (no mark, or a price below
+ * what the option is already worth).
+ */
+export function volAtPrice(option: BookOption, price: number, forward: number, years: number): number {
+  const solve = (target: number) => {
+    if (!(target > intrinsic(option.type, option.strike, forward)) || !(forward > 0) || !(years > 0)) return 0
+    let low = 1e-4, high = 10
+    if (black(option.type, forward, option.strike, years, high) < target) return 0
+    for (let step = 0; step < 60; step++) {
+      const middle = (low + high) / 2
+      if (black(option.type, forward, option.strike, years, middle) < target) low = middle; else high = middle
+    }
+    return (low + high) / 2
+  }
+  const atPrice = solve(price), atMark = solve(option.mark)
+  return atPrice > 0 && atMark > 0 && option.markIv > 0 ? Math.max(0, atPrice + option.markIv - atMark) : 0
+}
+
+/**
+ * The user's own price for an option, to rest a buy at: its mark, moved by what their curve adds to its expected payoff
+ * over the market curve's, floored to a tick and kept a tick under the ask so the order waits on the book.
+ */
+export function restLimit(option: BookOption, mine: PriceCurve, market: PriceCurve, tick: number): number {
+  const fair = option.mark + expectedPayoff(mine, option.type, option.strike) - expectedPayoff(market, option.type, option.strike)
+  return Math.floor(Math.min(fair, option.ask > 0 ? option.ask - tick : fair) / tick + 1e-9) * tick
 }
 
 /**
@@ -127,75 +153,87 @@ export function prepare({ knots, book, specs, spot, amount, mode, limit }: {
   if (!(amount > 0) || !Number.isFinite(amount)) return { refused: 'small' }
   const take = mode === 'take'
   const find = (strike: number, type: 'C' | 'P') => book.find(option => option.strike === strike && option.type === type)
-  const buyAt = (option: BookOption) => take ? option.ask : limit?.(option) ?? 0
-  const priced = (option?: BookOption) => !!option && (take ? option.ask > 0 && option.bid > 0 : buyAt(option) >= specs.tick)
-  const steps = (value: number) => Math.round(value / specs.step)
+  // What one contract costs to buy, or pays when sold; 0 when that cannot be done.
+  const priceOf = (option: BookOption | undefined, buying: boolean) => !option ? 0 : !buying ? option.bid : take ? option.ask : Math.max(0, limit?.(option) ?? 0)
+  const usable = (price: number) => price >= specs.tick
   // ponytail: at most six orders, fewer when their flat fees would pass a twentieth of the stake; the weakest bends go first.
   const most = Math.min(6, Math.max(2, Math.floor(amount * .05 / specs.baseFee)))
   const shaped = (points: readonly Knot[]) => take ? [...points] : lowerHull(points)
   const spread = (points: readonly Knot[]) => Math.max(...points.map(knot => knot.value)) - Math.min(...points.map(knot => knot.value))
   if (!(spread(knots) > 1e-9)) return { refused: 'agrees' }
+  const rate = take ? specs.takerRate : specs.makerRate
+  const perContract = (price: number) => Math.min(rate * spot, specs.feeCap * price)
 
   let points = shaped(knots)
   let budget = amount
-  for (let guard = 0; guard < 200; guard++) {
+  for (let guard = 0; guard < 300; guard++) {
     if (points.length < 2 || !(spread(points) > 1e-9)) return { refused: take ? 'unpriced' : 'needs-selling' }
     const without = (strike: number) => shaped(points.filter(knot => knot.strike !== strike))
     const pivot = points.reduce((best, knot, index) => knot.value < points[best].value ? index : best, 0)
-    const unpriced = points.find((knot, index) => (index >= pivot && index < points.length - (take ? 0 : 1) && pivot < points.length - 1 && !priced(find(knot.strike, 'C')))
-      || (index <= pivot && index >= (take ? 0 : 1) && pivot > 0 && !priced(find(knot.strike, 'P'))))
-    if (unpriced) { points = without(unpriced.strike); continue }
 
     const units = decompose(points, take)
+    // Only the orders the payoff really needs are checked: a buy needs a price to buy at, a sell needs a bid.
+    const unpriced = units.find(leg => !usable(priceOf(find(leg.strike, leg.type), leg.units > 0)))
+    if (unpriced) { points = without(unpriced.strike); continue }
     if (units.length > most) {
       const weakest = units.filter(leg => leg.strike !== points[pivot].strike).sort((a, b) => Math.abs(a.units) - Math.abs(b.units))[0]
       if (weakest) { points = without(weakest.strike); continue }
     }
-    const rate = take ? specs.takerRate : specs.makerRate
-    const quoted = units.map(leg => {
-      const option = find(leg.strike, leg.type)!
-      const price = leg.units > 0 ? buyAt(option) : option.bid
-      return { ...leg, option, price, perContract: Math.min(rate * spot, specs.feeCap * price) }
-    })
-    const fixed = specs.baseFee * quoted.length
-    const perUnit = quoted.reduce((sum, leg) => sum + leg.units * leg.price + Math.abs(leg.units) * leg.perContract, 0)
+    const fixed = specs.baseFee * units.length
+    const perUnit = units.reduce((sum, leg) => {
+      const price = priceOf(find(leg.strike, leg.type), leg.units > 0)
+      return sum + leg.units * price + Math.abs(leg.units) * perContract(price)
+    }, 0)
     if (budget <= fixed) return { refused: 'small' }
     if (!(perUnit > 0)) return { refused: 'unpriced' }
     const scale = (budget - fixed) / perUnit
 
     // Whole steps of the contract size. When the payoff is closed, the outermost option on each side takes whatever
-    // size makes the others net to zero, so rounding can never leave the position short past the last strike.
-    const sized = quoted.map(leg => ({ ...leg, count: steps(leg.units * scale) }))
+    // size makes the others net to zero, so the position is never left short past the last strike.
+    const sized = units.map(leg => ({ ...leg, count: Math.round(leg.units * scale / specs.step) }))
     if (take) for (const type of ['C', 'P'] as const) {
       const side = sized.filter(leg => leg.type === type)
       const last = side.at(-1)
       if (last) last.count = -side.slice(0, -1).reduce((sum, leg) => sum + leg.count, 0)
     }
-    const short = sized.filter(leg => Math.abs(leg.count) * specs.step < specs.minimum - 1e-9).sort((a, b) => Math.abs(a.count) - Math.abs(b.count))[0]
-    if (short) {
+    // Sides and prices are settled only now: netting can turn the outermost order from a sell into a buy.
+    const orders = sized.filter(leg => leg.count !== 0).map(leg => {
+      const option = find(leg.strike, leg.type)!
+      return { ...leg, option, price: priceOf(option, leg.count > 0) }
+    })
+    const broken = orders.find(leg => !usable(leg.price))
+      ?? orders.filter(leg => Math.abs(leg.count) * specs.step < specs.minimum - 1e-9).sort((a, b) => Math.abs(a.count) - Math.abs(b.count))[0]
+    if (broken) {
       if (points.length <= 2) return { refused: 'small' }
-      points = without(short.strike)
+      points = without(broken.strike)
       continue
     }
+    if (!orders.length) return { refused: 'small' }
 
-    const legs: Leg[] = sized.map(leg => {
+    const legs: Leg[] = orders.map(leg => {
       const size = Number((Math.abs(leg.count) * specs.step).toFixed(8))
       const side = leg.count > 0 ? 'buy' as const : 'sell' as const
-      return { option: leg.option, side, amount: size, price: leg.price, fee: specs.baseFee + size * leg.perContract,
+      return { option: leg.option, side, amount: size, price: leg.price, fee: specs.baseFee + size * perContract(leg.price),
         thin: take && size > (side === 'buy' ? leg.option.askSize : leg.option.bidSize) }
     })
-    const premium = legs.reduce((sum, leg) => sum + (leg.side === 'buy' ? 1 : -1) * leg.amount * leg.price, 0)
+    const signed = (leg: Leg) => (leg.side === 'buy' ? 1 : -1) * leg.amount
+    const premium = legs.reduce((sum, leg) => sum + signed(leg) * leg.price, 0)
     const fees = legs.reduce((sum, leg) => sum + leg.fee, 0)
     const cost = premium + fees
-    // Rounding to whole steps can land a little over the amount; shave the stake until it does not.
-    if (cost > amount + 1e-9) { budget *= .99; continue }
-
-    const payoff = (price: number) => legs.reduce((sum, leg) => sum + (leg.side === 'buy' ? 1 : -1) * leg.amount * intrinsic(leg.option.type, leg.option.strike, price), 0)
-    const pnl = (price: number) => payoff(price) - cost
+    const pnl = (price: number) => legs.reduce((sum, leg) => sum + signed(leg) * intrinsic(leg.option.type, leg.option.strike, price), 0) - cost
     const strikes = [...new Set(legs.map(leg => leg.option.strike))].sort((a, b) => a - b)
-    const rising = legs.reduce((sum, leg) => sum + (leg.option.type === 'C' ? (leg.side === 'buy' ? 1 : -1) * leg.amount : 0), 0) > 1e-9
-    // The payoff is straight between these prices, so its extremes and its break-evens lie on them or between them.
-    const marks = [0, ...strikes, strikes[strikes.length - 1] * 2]
+    const last = strikes[strikes.length - 1]
+    // Past the last strike the line keeps the slope of the calls held. Rounding leaves it at zero or rising, never falling.
+    const slope = legs.reduce((sum, leg) => sum + (leg.option.type === 'C' ? signed(leg) : 0), 0)
+    if (slope < -1e-9) return { refused: 'unpriced' }
+    const rising = slope > 1e-9
+    // The payoff is straight between these prices, so its extremes and break-evens lie on them or between them. The far
+    // one sits past any break-even on the rising end.
+    const marks = [0, ...strikes, rising ? Math.max(last * 2, last + 2 * Math.max(0, -pnl(last)) / slope) : last * 2]
+    const maxLoss = -Math.min(...marks.map(pnl))
+    // The worst case of the orders as rounded, not their cost alone, is held to the amount.
+    if (maxLoss > amount + 1e-9) { budget *= .99; continue }
+
     const regions: Prepared['regions'] = []
     marks.forEach((at, index) => {
       const here = pnl(at), before = index ? pnl(marks[index - 1]) : here
@@ -203,11 +241,7 @@ export function prepare({ knots, book, specs, spot, amount, mode, limit }: {
       if (here > 0 && !(before > 0 && index)) regions.push({ from: index ? crossing : null, to: null })
       else if (!(here > 0) && before > 0 && index) regions[regions.length - 1].to = crossing
     })
-    return {
-      legs, premium, fees, cost, pnl, regions,
-      maxLoss: -Math.min(...marks.map(pnl)),
-      maxProfit: rising ? Infinity : Math.max(...marks.map(pnl)),
-    }
+    return { legs, premium, fees, cost, pnl, regions, maxLoss, maxProfit: rising ? Infinity : Math.max(...marks.map(pnl)) }
   }
   return { refused: 'unpriced' }
 }

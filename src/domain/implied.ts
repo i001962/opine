@@ -84,6 +84,18 @@ export function impliedDistribution(chain: Chain, keep?: readonly number[], shif
   }
 }
 
+/** The shares per range if these options' best bids stood at these vols: how orders resting on the book move the shape. Null if it cannot be read on the same ranges. */
+export function sharesWithBids(chain: Chain, keep: readonly number[], bids: Readonly<Record<string, number>>): number[] | null {
+  try {
+    const { ranges, shares } = impliedDistribution({ ...chain, quotes: chain.quotes.map(quote => {
+      // A bid resting under the ask cannot stand for more vol than the ask does, whatever the conversion's rounding says.
+      const bid = bids[quote.name ?? ''] ?? 0
+      return { ...quote, bidIv: Math.max(quote.bidIv, quote.askIv > 0 ? Math.min(bid, quote.askIv) : bid) }
+    }) }, keep)
+    return ranges.length === keep.length + 1 ? shares : null
+  } catch { return null }
+}
+
 /** The slope at one point of an unevenly spaced grid: the three-point derivative inside, a one-sided difference at the ends. */
 function slopeAt(xs: readonly number[], ys: readonly number[], index: number): number {
   if (index === 0 || index === xs.length - 1) {

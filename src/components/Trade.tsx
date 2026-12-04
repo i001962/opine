@@ -17,12 +17,14 @@ const REFUSALS: Record<Refusal['refused'], string> = {
  * The trade behind a drawn shape: the amount, take or rest, what the prepared orders win or lose at each price, the
  * orders themselves, and the button that would send them. Drawn on the chart's own price axis.
  */
-export function Trade({ prepared, amount, onAmount, mode, onMode, x, width, left, right, low, high, now }: {
+export function Trade({ prepared, amount, onAmount, mode, onMode, tick, x, width, left, right, low, high, now }: {
   prepared: Prepared | Refusal
   amount: string
   onAmount: (amount: string) => void
   mode: 'take' | 'rest'
   onMode: (mode: 'take' | 'rest') => void
+  /** The option's price step, which sets how many decimals a limit price needs. */
+  tick: number
   /** The chart's price scale and frame. */
   x: (price: number) => number
   width: number
@@ -86,7 +88,7 @@ export function Trade({ prepared, amount, onAmount, mode, onMode, x, width, left
               <td>{leg.side === 'buy' ? 'Buy' : 'Sell'}</td>
               <td>{leg.amount}</td>
               <td>{formatPrice(leg.option.strike)} {leg.option.type === 'C' ? 'call' : 'put'}</td>
-              <td>at {dollars(leg.price)}</td>
+              <td>at ${leg.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: Math.max(2, Math.ceil(-Math.log10(tick))) })}</td>
               <td>{leg.thin ? 'More than the book shows at this price' : ''}</td>
             </tr>)}</tbody>
           </table>
