@@ -118,7 +118,6 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, error 
   const problem = error ?? read?.failure
 
   return <>
-    <span className="eyebrow">From the Derive options book</span>
     <h1>
       Where will{' '}
       <Pick label="Asset" value={asset} options={assets.map(item => ({ value: item, text: item, href: `/?asset=${item}` }))} />
@@ -132,11 +131,20 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, error 
       <p className="facts">
         {live ? <span className="live">Live</span> : `Read at ${clock.format(read.chain.readAt)} UTC.`}
         {' '}Settles {fullDay.format(expiry.at * 1000)}, {clock.format(expiry.at * 1000).slice(0, 5)} UTC.
-        {' '}Forward price {formatPrice(read.chain.forward)}.
-        {' '}Each strike uses Derive&apos;s mark price, held inside the book&apos;s bid and ask; {read.implied.quoted} of {read.implied.strikes} strikes are quoted on both sides{read.band ? `, leaving about ${(read.implied.slack.below * 100).toFixed(1)} vol points of room below and ${(read.implied.slack.above * 100).toFixed(1)} above` : ''}.
-        {read.implied.repaired > 0 && ` ${read.implied.repaired} strike${read.implied.repaired === 1 ? ' was' : 's were'} adjusted where prices implied a negative chance.`}
+        {/* A shape resting mostly on Derive's model, not on orders, is said up front; the rest waits in the details. */}
+        {read.implied.quoted * 2 < read.implied.strikes && <strong> Thin book: {read.implied.quoted} of {read.implied.strikes} strikes have both a bid and an ask.</strong>}
       </p>
-      <p className="hint">These are the chances option prices imply, which include what traders pay for protection. They are not a forecast.</p>
+      <details className="method">
+        <summary>How this is read</summary>
+        <ul>
+          <li>These are the chances option prices imply. They are not a forecast.</li>
+          <li>Each strike uses Derive&apos;s mark price, held inside the book&apos;s bid and ask.</li>
+          <li>{read.implied.quoted} of {read.implied.strikes} strikes have both a bid and an ask.</li>
+          {read.band && <li>The shaded band is the room between them: about {(read.implied.slack.below * 100).toFixed(1)} vol points below and {(read.implied.slack.above * 100).toFixed(1)} above.</li>}
+          {read.implied.repaired > 0 && <li>{read.implied.repaired} strike{read.implied.repaired === 1 ? ' was' : 's were'} adjusted where prices implied a negative chance.</li>}
+          <li>Forward price {formatPrice(read.chain.forward)}.</li>
+        </ul>
+      </details>
     </section>}
   </>
 }

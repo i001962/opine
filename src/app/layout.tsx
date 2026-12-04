@@ -9,6 +9,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <a className="skip-link" href="#main">Skip to content</a>
     <header className="site-header"><Link href="/" className="wordmark">Probility</Link></header>
     <main id="main">{children}</main>
-    <footer><a href="https://derive.xyz" target="_blank" rel="noreferrer">Derive</a></footer>
+    <footer><span>Powered by <a href="https://derive.xyz" target="_blank" rel="noreferrer">Derive</a></span></footer>
   </body></html>
 }
