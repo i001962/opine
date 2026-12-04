@@ -9,7 +9,7 @@ const Bell = ({ className }: { className: string }) => <svg className={className
 
 export function CoverGhost() {
   return <div role="status" aria-label="Reading the odds">
-    <h2 className="cover-date" aria-hidden="true">On <span className="ghost ghost-word" /></h2>
+    <h2 className="cover-date" aria-hidden="true">Where will prices be on <span className="ghost ghost-word" />?</h2>
     <ul className="cover-grid" aria-hidden="true">
       {Array.from({ length: 9 }, (_, index) => <li key={index}>
         <span className="cover-card ghost">

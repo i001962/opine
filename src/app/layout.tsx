@@ -2,12 +2,12 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import './globals.css'
 
-export const metadata: Metadata = { title: 'Probility', description: 'Price probability distributions from the Derive options book.' }
+export const metadata: Metadata = { title: 'Opine', description: 'What do you think? See where option prices say an asset will be, and draw where you think it will.' }
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return <html lang="en"><body>
     <a className="skip-link" href="#main">Skip to content</a>
-    <header className="site-header"><Link href="/" className="wordmark">Probility</Link></header>
+    <header className="site-header"><Link href="/" className="wordmark">Opine</Link></header>
     <main id="main">{children}</main>
     <footer><span>Powered by <a href="https://derive.xyz" target="_blank" rel="noreferrer">Derive</a></span></footer>
   </body></html>

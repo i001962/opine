@@ -46,8 +46,8 @@ export async function Cover({ wanted }: { wanted?: string }) {
   const { choices, expiry, cards, absent, error } = await load(wanted)
   if (!expiry) return <p className="error" role="alert">{error}</p>
   return <>
-    <h2 className="cover-date">On{' '}
-      <Pick key={expiry.date} label="Date" value={expiry.date} options={choices.map(item => ({ value: item.date, text: fullDay.format(item.at * 1000), href: `/?expiry=${item.date}` }))} />
+    <h2 className="cover-date">Where will prices be on{' '}
+      <Pick key={expiry.date} label="Date" value={expiry.date} options={choices.map(item => ({ value: item.date, text: fullDay.format(item.at * 1000), href: `/?expiry=${item.date}` }))} />?
     </h2>
     <ul className="cover-grid">
       {cards.map(card => <li key={card.asset}>

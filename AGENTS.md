@@ -1,4 +1,4 @@
-# Probility
+# Opine
 
 Read [README.md](README.md) for setup and checks, and [docs/DESIGN.md](docs/DESIGN.md) for what is built, what is not and why. Paths here are relative to this repository. The workspace rules in `../../../AGENTS.md` apply.
 

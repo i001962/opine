@@ -1,4 +1,6 @@
-# Probility design
+# Opine design
+
+Built under the working name Probility; renamed Opine on 2026-12-04, when it replaced the earlier Opine app in this repository and at opine.money. The earlier app (Vite, Privy sign-in, live Derive orders) is at the tag `opine-v1`.
 
 Placeholder name. Metalog's interface over the Derive options book instead of Defifa.
 

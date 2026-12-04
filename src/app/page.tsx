@@ -36,8 +36,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const wanted = await searchParams
   // Without an asset this is the cover. Its title shows at once; the odds follow when Derive has been read.
   if (!wanted.asset) return <div className="cover">
-    <h1>Probility</h1>
-    <p className="cover-tagline">Show me the odds</p>
+    <h1>Opine</h1>
+    <p className="cover-tagline">What do you think?</p>
     <Suspense key={wanted.expiry} fallback={<CoverGhost />}><Cover wanted={wanted.expiry} /></Suspense>
   </div>
   // The asset page shows in outline the moment its link is pressed, and fills in when Derive has been read.
