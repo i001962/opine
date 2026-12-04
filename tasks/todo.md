@@ -116,6 +116,6 @@ Nothing is signed or sent. The page turns the drawn shape and the amount into th
 
 - [x] Account layer and testnet walk script
 - [x] Send button with connect, deposit and result states, behind the flag
-- [ ] Fund the throwaway key (needs Sepolia ETH) and run the walk through a fill
+- [x] Funded throwaway key walked on testnet 2026-12-04: account found by `manager_id`, trading key allowed (numeric scope codes, options only), a two-leg Take filled whole by quote request (0.1 ETH call spread, paid $1.93 with fees), a Rest order posted; positions and open order confirmed on the account
 - [ ] Browser flow with a wallet on testnet
 - [ ] Fee, positions list and closing

@@ -25,9 +25,11 @@ console.log('account', account)
 const trader = await tradingClient(owner, signer, store)
 console.log('trading key allowed')
 
-// The smallest call spread near the money on the nearest date at least a day out.
-const tickers = Object.entries((await (trader as unknown as { send: (m: string, p: object) => Promise<{ tickers: Record<string, { I: string; a: string; b: string }> }> })
-  .send('public/get_tickers', { instrument_type: 'option', currency: asset, expiry_date: process.argv[4] })).tickers)
+// The smallest call spread near the money, on the first date at least two days out.
+const raw = trader as unknown as { send: <T>(method: string, params: object) => Promise<T> }
+const listed = await raw.send<{ instruments: { instrument_name: string; option_details: { expiry: number } }[] }>('public/get_all_instruments', { currency: asset, expired: false, instrument_type: 'option', page: 1, page_size: 1000 })
+const date = listed.instruments.filter(item => item.option_details.expiry * 1000 > Date.now() + 2 * 86_400_000).map(item => item.instrument_name.split('-')[1]).sort()[0]
+const tickers = Object.entries((await raw.send<{ tickers: Record<string, { I: string; a: string; b: string }> }>('public/get_tickers', { instrument_type: 'option', currency: asset, expiry_date: date })).tickers)
 const calls = tickers.filter(([name]) => name.endsWith('-C')).map(([name, t]) => ({ name, strike: Number(name.split('-')[2]), ask: Number(t.a), bid: Number(t.b), spot: Number(t.I) })).sort((a, b) => a.strike - b.strike)
 const at = calls.findIndex(call => call.strike >= calls[0].spot), low = calls[at], high = calls[at + 1]
 console.log('spread', low, high)

@@ -1,4 +1,4 @@
-import { DeriveClient, OffchainScope, loginParams, resolveNetwork } from '@derivexyz/derive-ts'
+import { DeriveClient, OffchainScope, ProtocolScopeCode, loginParams, resolveNetwork } from '@derivexyz/derive-ts'
 import { encodeSetSessionKeyActionData } from '@derivexyz/derive-ts/codecs'
 import { Wallet } from 'ethers'
 import { NETWORK } from './derive-wire'
@@ -88,17 +88,17 @@ export async function tradingClient(owner: DeriveClient, signer: Signer, store: 
   if (held) try { return await open(held) } catch { store.removeItem(stored(signer.address)) /* expired or revoked */ }
 
   const key = Wallet.createRandom(), now = Math.floor(Date.now() / 1000), expirySec = now + 30 * 24 * 3600
-  // Trade only: the book and quote requests. It cannot withdraw or transfer.
-  const scopes = ['trade:orderbook:all', 'trade:rfq:all']
+  // Options only, on the book and by quote request. It cannot withdraw or transfer.
+  const scopes = [ProtocolScopeCode.TradeOrderbookOption, ProtocolScopeCode.TradeRfqOption]
   const fields = {
     subaccountId: 0n, nonce: BigInt(Date.now()) * 1_000_000n + BigInt(Math.floor(Math.random() * 1e6)), module: net.modules.setSessionKey,
-    data: encodeSetSessionKeyActionData({ sessionKey: key.address, expirySec, scopes: scopes as never, subaccountIds: [] }),
+    data: encodeSetSessionKeyActionData({ sessionKey: key.address, expirySec, scopes, subaccountIds: [] }),
     expiry: BigInt(now + 600), owner: signer.address, signer: signer.address,
   }
   const signature = await signer.signTypedData({ name: 'Matching', version: '1.0', chainId: net.chainId, verifyingContract: MATCHING }, ACTION, fields)
   await call(owner, 'private/set_session_key', {
     wallet: signer.address, public_session_key: key.address, expiry_sec: expirySec, subaccount_ids: null, nonce: fields.nonce.toString(), signer: signer.address,
-    signature, signature_expiry_sec: Number(fields.expiry), protocol_scopes: scopes, offchain_scopes: [OffchainScope.AccountInfo], label: 'opine',
+    signature, signature_expiry_sec: Number(fields.expiry), protocol_scopes: ['trade:orderbook:option', 'trade:rfq:option'], offchain_scopes: [OffchainScope.AccountInfo], label: 'opine',
   })
   store.setItem(stored(signer.address), key.privateKey)
   return open(key.privateKey)

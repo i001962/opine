@@ -103,7 +103,7 @@ export function Execute({ label, note, asset, mode, legs, needs, ceiling, tick }
   if (step.kind === 'deposit') return <>
     <span className="trade-live" role="status">You have <b>{dollars(step.have)}</b> on Opine for {asset}. This needs <b>{dollars(needs)}</b>.</span>
     <label className="trade-add"><span className="trade-amount">$<input aria-label="Dollars to add" type="number" inputMode="decimal" min={short} step="1" value={adding || String(short)} style={{ width: `${Math.max(2, (adding || String(short)).length) + .4}ch` }} onChange={event => setAdding(event.target.value)} /></span></label>
-    <button type="button" onClick={add}>Add money</button>
+    <button type="button" onClick={add}>Add funds</button>
     <details className="trade-deposit">
       <summary>Or send it yourself</summary>
       USDC on {CHAIN_LABEL} to <code>{step.address}</code>Only this USDC: <code>{step.token}</code>
