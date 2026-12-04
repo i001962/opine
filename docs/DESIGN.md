@@ -1,0 +1,57 @@
+# Probility design
+
+Placeholder name. Metalog's interface over the Derive options book instead of Defifa.
+
+## Intent
+
+Answer one question per asset and date: what is the probability distribution of the asset's price on that date? The answer comes from prices people are trading at on Derive, not from a model of ours.
+
+Step 2 lets a user disagree: they shape their own distribution, and the engine turns it into the options orders that move the book's distribution toward theirs with the most effect per dollar. The chart shows the current shape, the user's shape and the resulting shape, as Metalog does.
+
+## Goals, non-goals
+
+- Step 1 (implemented, checked in a browser against live Derive data on 2026-12-04): choose an asset and an expiry in the headline, read the implied distribution, ask "what is the chance it ends at or above X", all updating live.
+- Step 2 (not built, needs its own design): the user's shape, the order engine, signing and sending orders.
+- Not a goal: a general options trading screen, greeks, portfolio views.
+- Would be a failure: showing a smooth curve where the book has no quotes without saying so, or presenting an implied probability as a forecast.
+
+## Approaches considered for step 1
+
+1. **Breeden-Litzenberger from a vol per strike (chosen).** The chance of ending above a strike is minus the slope of the call price across strikes, `N(d2) − F·n(d1)·√T·dσ/dK`, with `F` the expiry's forward (`option_pricing.f`) and `dσ/dK` a centered difference between neighboring strikes. Closed form, and the book moves it, which step 2 needs. It is an estimate: discrete quotes do not fix the slope of the smile, and the result is repaired where it implies a negative chance.
+2. **Finite differences of quoted call prices.** Model-free, but the bid/ask noise on neighboring strikes is larger than the differences, so the shape is jagged and often negative.
+3. **Derive's mark vols only.** Smoothest and one line, but marks come from Derive's pricing feed. Orders on the book do not move them directly, so step 2 could not show its own effect.
+
+The vol per strike is **Derive's mark held inside the book's best bid and ask**, taking calls and puts together (they share one vol at a strike). A quote moves the estimate only as far as it rules the mark out. A plain bid/ask midpoint was tried first and dropped: far-dated quotes are 20 to 30 vol points wide, the midpoint is noise there, and 24 of 34 strikes on ETH June 2027 came out negative. So the shape between quotes is Derive's pricing model, bounded by real orders; the page says this and counts the strikes quoted on both sides.
+
+## How step 1 works
+
+- `src/lib/derive.ts` (server only) reads `public/get_all_currencies`, `public/get_all_instruments` (paged to the end) and `public/get_tickers` from `https://api.derive.xyz/v3`. Derive sends no CORS allow-origin, so the browser cannot make these. Results are held in memory, 10 s for tickers and 5 min for the lists. Derive allows 25 public requests per 5 s per IP.
+- Assets are every currency Derive lists with an options market (18 on 2026-12-04), ordered by option open interest in dollars. No list is kept here.
+- `src/lib/derive-wire.ts` (pure) parses Derive's ticker format for both the server and the browser. Decimal strikes are written `0_038` in instrument names.
+- The browser opens `wss://api.derive.xyz/v3/ws` directly (Derive accepts browser origins on the socket) and subscribes to `ticker_slim.<instrument>.1000` for every option of the chosen expiry. Each pushes about once a second and carries the index price, so spot needs no channel of its own. The chart recomputes once a second. If the socket drops it reconnects every 3 s and the page shows the time of the last read instead of "Live".
+- `src/domain/implied.ts` (pure) turns one expiry's quotes into ranges and a probability share per range. Strikes are the range edges; the ends are open. Strikes outside the 0.5% to 99.5% span fold into the open ends. The first read fixes which strikes the chart spans, so a live axis does not jump. Where the raw cumulative chance falls, isotonic regression replaces the falling run with its average (a running maximum let one stray quote flatten every strike after it); the count of strikes moved is shown.
+- `src/domain/distribution.ts` is Metalog's metalog math, unchanged. The smooth "Market curve" is a metalog fitted to the **logarithm** of price through the cumulative chance at each strike, so it has no chance below zero and a long right tail. It is shown only if it stays within 5 points of the strikes' cumulative chance; answers at a strike always come from the shares, and the curve only spreads a range's share inside it.
+- Tails: a price has no overflow bucket. The axis runs past the outermost strikes to where the curve leaves 0.5% (at most a quarter of the strike span, never below zero), and each tail is drawn as a dashed bar holding the tail's exact share as the curve spreads it.
+- `src/components/DistributionChart.tsx` is Metalog's `PositionChart` cut down to the market bars, market curve, "Now" marker and the at-or-above question, with price formatting. `src/components/Market.tsx` holds the headline (asset and date are native selects set in its type), the socket and the facts line.
+- Unknown stays unknown: a failed read or an expiry with fewer than three usable strikes shows an error, never an empty or flat chart.
+
+The probabilities are risk-neutral: what option prices imply, including what traders pay for protection. The page says so in one line. Derive settles options on its own settlement price at the expiry time shown, not on the instantaneous spot.
+
+## Copied from Metalog, not shared
+
+`distribution.ts` is a verbatim copy and the chart is an adaptation, both from Metalog `origin/main` at `d5fcfd7`. If Probility outlives the experiment, the math moves to one shared package and both apps import it.
+
+## Step 2 direction (to be designed, nothing built)
+
+Known from noop-c (`~/Documents/noop-c`, `bot/derive-signing.js`, `bot/derive-config.js`, `bot/signature-expiry.js`, `docs/derive-v3-cutover.md`):
+
+- Orders are EIP-712 actions signed by a session key for an owner wallet and an integer subaccount, sent to `private/order`. Option price tick 0.1, amount step 0.01, minimum 0.1. Taker fee is $0.50 plus min(0.03% of spot, 12.5% of price) per contract.
+- Reads are retried; orders are never retried on timeout.
+
+Observations that shape the engine:
+
+- A range between two strikes is a call spread (or put spread); a peak at a strike is a butterfly. A drawn shape minus the current shape is a list of such spreads.
+- The displayed vol at a strike is the mark held inside the best bid and ask. So an order moves the shape exactly when it puts the best bid above the current estimate or the best ask below it: a resting order does this at no cost until someone fills it, bounded by the margin it locks; a taker order does it by consuming quotes and pays the spread and fees. "Most movement per dollar" is a search over which strikes to requote and by how much.
+- The resulting shape is predicted by re-running `implied.ts` on the book with our orders added. Resting orders need only the top of book already read; taker orders need depth (`orderbook.<instrument>` on the socket).
+
+Decisions that belong to jango before step 2 is planned: whose Derive account trades (the user's own wallet with a session key, or a house account), resting orders versus taker orders versus both, and the budget control (premium paid, or margin locked).

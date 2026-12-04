@@ -1,0 +1,91 @@
+import { cdf, fitMetalog, quantile } from './distribution'
+
+/** Range helpers from Metalog's `ranges.ts`, with prices in place of percentage changes. */
+export type RangeBin = {
+  tierId: number
+  /** null means the range includes the entire lower or upper tail. */
+  lower: number | null
+  upper: number | null
+  label: string
+}
+
+export function formatPrice(value: number): string {
+  if (!Number.isFinite(value)) throw new Error('Price must be finite.')
+  // Whole dollars for large prices, cents for mid ones, four significant digits below a dollar (PUMP trades near $0.003).
+  const size = Math.abs(value)
+  return `$${value.toLocaleString('en-US', size >= 1000 ? { maximumFractionDigits: 0 } : size >= 1 ? { maximumFractionDigits: 2 } : { maximumSignificantDigits: 4 })}`
+}
+
+/** Contiguous ranges with open ends from increasing cutoffs. */
+export function rangesFromBoundaries(boundaries: readonly number[]): RangeBin[] {
+  const count = boundaries.length + 1
+  return Array.from({ length: count }, (_, index) => {
+    const lower = index === 0 ? null : boundaries[index - 1]
+    const upper = index === count - 1 ? null : boundaries[index]
+    const label = lower === null ? `Below ${formatPrice(upper!)}`
+      : upper === null ? `${formatPrice(lower)} or more`
+        : `${formatPrice(lower)} to ${formatPrice(upper)}`
+    return { tierId: index + 1, lower, upper, label }
+  })
+}
+
+export function binForOutcome(ranges: readonly RangeBin[], outcome: number): RangeBin {
+  if (!Number.isFinite(outcome)) throw new Error('Outcome must be finite.')
+  const bin = ranges.find(range => (range.lower === null || outcome >= range.lower)
+    && (range.upper === null || outcome < range.upper))
+  if (!bin) throw new Error('No range covers this outcome.')
+  return bin
+}
+
+/** The edges between ranges, low to high: where "at or above" questions can be answered exactly. */
+export function rangeEdges(ranges: readonly RangeBin[]): number[] {
+  return [...new Set(ranges.flatMap(range => [range.lower, range.upper]).filter((edge): edge is number => edge !== null))].sort((a, b) => a - b)
+}
+
+/** The share of outcomes at or above an edge: every range that starts at or past it. */
+export function shareAtOrAbove(ranges: readonly RangeBin[], shares: readonly number[], edge: number): number {
+  return ranges.reduce((sum, range, index) => range.lower !== null && range.lower >= edge ? sum + (shares[index] ?? 0) : sum, 0)
+}
+
+/** A smooth distribution over positive prices. */
+export type PriceCurve = { cdf: (price: number) => number; quantile: (p: number) => number }
+
+/**
+ * The largest gap allowed between the curve and the book's cumulative share at any range edge. The curve smooths
+ * strike-by-strike noise of 3 to 4 points on far-dated books; answers at an edge always come from the shares.
+ */
+export const CURVE_TOLERANCE = 0.05
+
+/**
+ * A smooth curve through the cumulative share at each range edge. The metalog is fitted to the logarithm of price, so
+ * the curve has no chance below zero and a long right tail, as prices do. Null when no curve stays within tolerance:
+ * a curve that contradicts the bars is not shown.
+ */
+export function curveFromShares(ranges: readonly RangeBin[], shares: readonly number[]): PriceCurve | null {
+  const total = shares.reduce((sum, share) => sum + share, 0)
+  const edges = rangeEdges(ranges)
+  if (!(total > 0) || edges.some(edge => !(edge > 0))) return null
+  const p = edges.map(edge => 1 - shareAtOrAbove(ranges, shares, edge) / total)
+  const logs = edges.map(Math.log)
+  // Weight each edge by the bars beside it, so the busy middle is matched and the empty tails cannot pull it flat.
+  const slope = (index: number) => index < 0 || index >= edges.length - 1 ? 0 : (p[index + 1] - p[index]) / (logs[index + 1] - logs[index])
+  const fit = fitMetalog(logs.map((value, index) => ({ p: p[index], value, weight: (slope(index - 1) + slope(index)) / 2 })))
+  if (!fit) return null
+  const curve: PriceCurve = {
+    cdf: price => price > 0 ? cdf(fit, Math.log(price)) : 0,
+    quantile: probability => Math.exp(quantile(fit, probability)),
+  }
+  return edges.some((edge, index) => Math.abs(curve.cdf(edge) - p[index]) > CURVE_TOLERANCE) ? null : curve
+}
+
+/** Share at or above any value: exact at range edges, spread within a range by a smooth curve's shape (a CDF). */
+export function smoothShareAtOrAbove(ranges: readonly RangeBin[], shares: readonly number[], curve: (value: number) => number, outcome: number): number {
+  const total = shares.reduce((sum, share) => sum + share, 0)
+  if (!(total > 0)) return 0
+  const bin = binForOutcome(ranges, outcome)
+  const lower = bin.lower ?? -Infinity, upper = bin.upper ?? Infinity
+  const atLower = curve(lower), atUpper = curve(upper)
+  const inside = atUpper - atLower > 1e-12 ? (atUpper - curve(outcome)) / (atUpper - atLower)
+    : Number.isFinite(lower) && Number.isFinite(upper) ? (upper - outcome) / (upper - lower) : 0.5
+  return (shareAtOrAbove(ranges, shares, upper) + shares[ranges.indexOf(bin)] * inside) / total
+}

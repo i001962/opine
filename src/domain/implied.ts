@@ -1,0 +1,121 @@
+import { rangesFromBoundaries, type RangeBin } from './ranges'
+
+/** One option's implied vols as decimals (0.7 is 70%); 0 means that side is missing. */
+export type OptionQuote = { strike: number; type: 'C' | 'P'; bidIv: number; askIv: number; markIv: number }
+
+export type Chain = {
+  /** Forward price for the expiry. */
+  forward: number
+  /** Index (spot) price now. */
+  spot: number
+  /** Time to expiry in years, measured from the quotes' own timestamp. */
+  years: number
+  quotes: OptionQuote[]
+}
+
+export type Implied = {
+  ranges: RangeBin[]
+  /** Probability per range, summing to 1. */
+  shares: number[]
+  /** Strikes with a usable vol, and how many of them are quoted on both sides of the book. */
+  strikes: number
+  quoted: number
+  /** Strikes whose raw chance was moved to keep the cumulative chance from falling. */
+  repaired: number
+}
+
+const TAIL = 0.005
+
+/**
+ * The distribution option prices imply (Breeden-Litzenberger): the chance of ending above a strike is minus the slope
+ * of the call price across strikes. With a vol per strike that is N(d2) − F·n(d1)·√T·dσ/dK, in forward terms.
+ * `keep` pins the outermost strikes shown to an earlier result's range edges, so a live chart's axis holds still.
+ */
+export function impliedDistribution(chain: Chain, keep?: readonly number[]): Implied {
+  const { forward, years } = chain
+  if (!(forward > 0) || !Number.isFinite(forward)) throw new Error('The forward price is missing.')
+  if (!(years > 0) || !Number.isFinite(years)) throw new Error('This expiry has settled.')
+
+  const byStrike = new Map<number, OptionQuote[]>()
+  for (const quote of chain.quotes) {
+    if (quote.strike > 0 && Number.isFinite(quote.strike)) byStrike.set(quote.strike, [...byStrike.get(quote.strike) ?? [], quote])
+  }
+  const points = [...byStrike.entries()].sort(([a], [b]) => a - b).flatMap(([strike, quotes]) => {
+    // A call and a put at one strike share one vol (put-call parity), so both books bound it. If they contradict each
+    // other, the out-of-the-money side has the tighter market and decides alone.
+    const otm = quotes.filter(quote => quote.type === (strike < forward ? 'P' : 'C'))
+    const point = vol(quotes) ?? vol(otm.length ? otm : quotes)
+    return point ? [{ strike, ...point }] : []
+  })
+  if (points.length < 3) throw new Error('Too few strikes have prices to show a distribution.')
+
+  const root = Math.sqrt(years)
+  const raw = points.map((point, index) => {
+    const before = points[Math.max(0, index - 1)], after = points[Math.min(points.length - 1, index + 1)]
+    const skew = (after.iv - before.iv) / (after.strike - before.strike)
+    const d1 = (Math.log(forward / point.strike) + point.iv * point.iv * years / 2) / (point.iv * root)
+    const above = normalCdf(d1 - point.iv * root) - forward * normalPdf(d1) * root * skew
+    return Math.min(1, Math.max(0, 1 - above))
+  })
+  const cumulative = nonDecreasing(raw)
+  const repaired = cumulative.filter((p, index) => Math.abs(p - raw[index]) > 1e-9).length
+
+  // Strikes far in the tails fold into the open ends, so the chart is not mostly empty.
+  const first = cumulative.findIndex(p => p >= TAIL), last = cumulative.findLastIndex(p => p <= 1 - TAIL)
+  const kept = (keep ?? []).length >= 2 ? [points.findIndex(point => point.strike === keep![0]), points.findIndex(point => point.strike === keep!.at(-1))] : []
+  const [from, to] = kept.length && kept[0] >= 0 && kept[1] > kept[0] ? kept
+    : first >= 0 && last - first >= 1 ? [first, last] : [0, points.length - 1]
+  const edges = points.slice(from, to + 1).map(point => point.strike)
+  const at = cumulative.slice(from, to + 1)
+  return {
+    ranges: rangesFromBoundaries(edges),
+    shares: [at[0], ...at.slice(1).map((p, index) => p - at[index]), 1 - at[at.length - 1]],
+    strikes: points.length,
+    quoted: points.filter(point => point.quoted).length,
+    repaired,
+  }
+}
+
+/**
+ * The closest non-decreasing sequence (pool adjacent violators): a run that falls is replaced by its average, so one
+ * stray quote flattens its neighbors and nothing further.
+ */
+function nonDecreasing(values: readonly number[]): number[] {
+  const blocks: { sum: number; count: number }[] = []
+  for (const value of values) {
+    blocks.push({ sum: value, count: 1 })
+    while (blocks.length > 1 && blocks.at(-2)!.sum / blocks.at(-2)!.count > blocks.at(-1)!.sum / blocks.at(-1)!.count) {
+      const last = blocks.pop()!
+      blocks.at(-1)!.sum += last.sum
+      blocks.at(-1)!.count += last.count
+    }
+  }
+  return blocks.flatMap(block => Array<number>(block.count).fill(block.sum / block.count))
+}
+
+/**
+ * Derive's mark vol held inside the book's best bid and ask: a quote moves the estimate only as far as it rules the mark out.
+ * A plain bid/ask midpoint is unusable here; far-dated quotes are 20 to 30 vol points wide and the midpoint is noise.
+ * Null when there is no vol at all, or the quotes cross.
+ */
+function vol(quotes: readonly OptionQuote[]): { iv: number; quoted: boolean } | null {
+  const positive = (values: number[]) => values.filter(value => value > 0 && Number.isFinite(value))
+  const bid = Math.max(0, ...positive(quotes.map(quote => quote.bidIv)))
+  const ask = Math.min(Infinity, ...positive(quotes.map(quote => quote.askIv)))
+  if (bid > ask) return null
+  const quoted = bid > 0 && ask < Infinity
+  const mark = positive(quotes.map(quote => quote.markIv))[0] ?? (quoted ? (bid + ask) / 2 : 0)
+  const iv = Math.min(Math.max(mark, bid), ask)
+  return iv > 0 && Number.isFinite(iv) ? { iv, quoted } : null
+}
+
+function normalPdf(x: number): number {
+  return Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI)
+}
+
+/** Abramowitz and Stegun 7.1.26, absolute error under 1e-7. */
+export function normalCdf(x: number): number {
+  const t = 1 / (1 + 0.3275911 * Math.abs(x) / Math.SQRT2)
+  const erf = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x / 2)
+  return x >= 0 ? (1 + erf) / 2 : (1 - erf) / 2
+}
