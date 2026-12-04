@@ -5,7 +5,15 @@ import './globals.css'
 
 // Every page is rendered per request, so each response carries its own script nonce (see proxy.ts).
 export const dynamic = 'force-dynamic'
-export const metadata: Metadata = { title: 'Opine', description: 'What do we think? See where option prices say an asset will be, and draw where you think it will.' }
+const description = 'See where option prices say an asset will be, and draw where you think it will.'
+// The share card's picture is opengraph-image.png beside this file.
+export const metadata: Metadata = {
+  metadataBase: new URL('https://opine.money'),
+  title: 'Opine: What do we think?',
+  description,
+  openGraph: { title: 'Opine: What do we think?', description, siteName: 'Opine', type: 'website', url: '/' },
+  twitter: { card: 'summary_large_image' },
+}
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return <html lang="en"><body>
