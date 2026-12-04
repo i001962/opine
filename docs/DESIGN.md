@@ -94,3 +94,5 @@ Once a shape is drawn the page shows the amount, Take or Rest, the profit or los
 - **RFQ** (`private/send_rfq`, `private/rfq_get_best_quote`, `private/execute_quote`): the taker sends the whole multi-leg position, makers answer with one price, and accepting a quote settles every leg atomically. `enable_taker_protection` rejects the quote when the book would fill the same legs cheaper. An RFQ trade does not touch the public book, so it does not move the displayed shape by itself, and accepting a quote needs the taker's signature at that moment.
 
 Still open: whose Derive account trades (the user's own wallet with a session key, or a house account).
+
+- **No question line, no hover** (jango, 2026-12-04): the "X% chance it ends at or above $Y, you say Z%" line, the dashed price marker, the shaded side and the range callout were removed. The chart is for shaping; the comparison that stays is "Biggest difference".
