@@ -1,5 +1,5 @@
 import { Market } from '@/components/Market'
-import { listAssets, listExpiries, readTickers } from '@/lib/derive'
+import { listAssets, readAsset, readTickers } from '@/lib/derive'
 
 const WEEK = 7 * 24 * 60 * 60
 const message = (error: unknown) => error instanceof Error ? error.message : 'Derive could not be read.'
@@ -11,13 +11,13 @@ async function load(wanted: { asset?: string; expiry?: string }) {
     if (!assets.length) throw new Error('Derive lists no option markets right now.')
     const asset = assets.find(item => item === wanted.asset) ?? assets[0]
     try {
-      const expiries = await listExpiries(asset)
+      const { expiries, specs } = await readAsset(asset)
       if (!expiries.length) throw new Error(`Derive lists no ${asset} option dates right now.`)
       // Default to the first date at least a week out: nearer ones are mostly today's noise.
       const expiry = expiries.find(item => item.date === wanted.expiry)
         ?? expiries.find(item => item.at - Date.now() / 1000 >= WEEK) ?? expiries.at(-1)!
       try {
-        return { assets, asset, expiries, expiry, tickers: await readTickers(asset, expiry) }
+        return { assets, asset, expiries, expiry, specs, tickers: await readTickers(asset, expiry) }
       } catch (error) {
         return { assets, asset, expiries, expiry, error: message(error) }
       }
@@ -30,7 +30,7 @@ async function load(wanted: { asset?: string; expiry?: string }) {
 }
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ asset?: string; expiry?: string }> }) {
-  const { assets, asset, expiries, expiry, tickers, error } = await load(await searchParams)
+  const { assets, asset, expiries, expiry, specs, tickers, error } = await load(await searchParams)
   if (!assets) return <><h1>Where will it be?</h1><p className="error" role="alert">{error}</p></>
-  return <Market key={`${asset}-${expiry?.date}`} assets={assets} asset={asset} expiries={expiries} expiry={expiry} tickers={tickers} error={error} />
+  return <Market key={`${asset}-${expiry?.date}`} assets={assets} asset={asset} expiries={expiries} expiry={expiry} tickers={tickers} specs={specs ?? undefined} error={error} />
 }

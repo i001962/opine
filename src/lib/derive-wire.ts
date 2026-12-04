@@ -1,4 +1,5 @@
-import type { Chain, OptionQuote } from '@/domain/implied'
+import type { Chain } from '@/domain/implied'
+import type { BookOption, Specs } from '@/domain/orders'
 
 /** Derive's wire format, shared by the server's reads and the browser's socket. No network code here. */
 export const DERIVE_WS = 'wss://api.derive.xyz/v3/ws'
@@ -8,10 +9,21 @@ const YEAR_MS = 365 * 24 * 60 * 60 * 1000
 export type Expiry = { date: string; at: number }
 
 /** The ticker fields this app reads. Derive sends numbers as strings. */
-export type Ticker = { t?: number; I?: string; option_pricing?: { i?: string; bi?: string; ai?: string; f?: string } | null }
+/** `b` and `a` are the best bid and ask prices, `B` and `A` their sizes, `M` the mark price. */
+export type Ticker = { t?: number; I?: string; b?: string; B?: string; a?: string; A?: string; M?: string; option_pricing?: { i?: string; bi?: string; ai?: string; f?: string } | null }
 export type Tickers = Record<string, Ticker>
 
-export type Instrument = { instrument_name: string; is_active: boolean; option_details: { expiry: number } }
+export type Instrument = { instrument_name: string; is_active: boolean; option_details: { expiry: number }
+  tick_size?: string; amount_step?: string; minimum_amount?: string; base_fee?: string; taker_fee_rate?: string; maker_fee_rate?: string; mark_price_fee_rate_cap?: string }
+
+/** An asset's trading rules, read off one of its options: Derive sets them per asset. Null if any is missing. */
+export function parseSpecs(instruments: readonly Instrument[]): Specs | null {
+  const from = instruments.find(instrument => instrument.is_active) ?? instruments[0]
+  if (!from) return null
+  const specs = { tick: Number(from.tick_size), step: Number(from.amount_step), minimum: Number(from.minimum_amount), baseFee: Number(from.base_fee),
+    takerRate: Number(from.taker_fee_rate), makerRate: Number(from.maker_fee_rate), feeCap: Number(from.mark_price_fee_rate_cap) }
+  return Object.values(specs).every(value => Number.isFinite(value) && value >= 0) && specs.tick > 0 && specs.step > 0 ? specs : null
+}
 
 export function parseExpiries(instruments: readonly Instrument[], nowMs: number): Expiry[] {
   const found = new Map<string, number>()
@@ -25,24 +37,25 @@ export function parseExpiries(instruments: readonly Instrument[], nowMs: number)
 
 /** Keeps only the fields read here, so the page carries a few kilobytes instead of the whole response. */
 export function slim(tickers: Tickers): Tickers {
-  return Object.fromEntries(Object.entries(tickers ?? {}).map(([name, { t, I, option_pricing: p }]) =>
-    [name, { t, I, option_pricing: p ? { i: p.i, bi: p.bi, ai: p.ai, f: p.f } : null }]))
+  return Object.fromEntries(Object.entries(tickers ?? {}).map(([name, { t, I, b, B, a, A, M, option_pricing: p }]) =>
+    [name, { t, I, b, B, a, A, M, option_pricing: p ? { i: p.i, bi: p.bi, ai: p.ai, f: p.f } : null }]))
 }
 
 /** The socket channel that pushes one instrument's ticker about once a second. */
 export const tickerChannel = (instrument: string) => `ticker_slim.${instrument}.1000`
 
 /** A missing or unparsable number becomes 0, which the domain treats as absent. */
-export function parseChain(tickers: Tickers, expiryAt: number): Chain & { readAt: number } {
+export function parseChain(tickers: Tickers, expiryAt: number): Chain & { readAt: number; quotes: BookOption[] } {
   const number = (text: string | undefined) => { const value = Number(text); return Number.isFinite(value) ? value : 0 }
-  const quotes: OptionQuote[] = []
+  const quotes: BookOption[] = []
   let forward = 0, spot = 0, readAt = 0
   for (const [name, ticker] of Object.entries(tickers ?? {})) {
     // ASSET-YYYYMMDD-STRIKE-C|P, with a decimal strike written 0_038.
     const [, , strike, type] = name.split('-')
     const pricing = ticker.option_pricing
     if ((type !== 'C' && type !== 'P') || !pricing) continue
-    quotes.push({ strike: number(strike?.replace('_', '.')), type, bidIv: number(pricing.bi), askIv: number(pricing.ai), markIv: number(pricing.i) })
+    quotes.push({ name, strike: number(strike?.replace('_', '.')), type, bidIv: number(pricing.bi), askIv: number(pricing.ai), markIv: number(pricing.i),
+      bid: number(ticker.b), ask: number(ticker.a), bidSize: number(ticker.B), askSize: number(ticker.A), mark: number(ticker.M) })
     if ((ticker.t ?? 0) >= readAt) {
       readAt = ticker.t ?? 0
       forward = number(pricing.f) || forward

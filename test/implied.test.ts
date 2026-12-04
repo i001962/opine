@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { bet } from '@/domain/bet'
+import { decompose, prepare, volAtPrice, type BookOption, type Knot } from '@/domain/orders'
 import { impliedDistribution, normalCdf, type OptionQuote } from '@/domain/implied'
 import { CURVE_TOLERANCE, curveFromShares, fitShares, movedShareAtOrAbove, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
 import { parseChain, parseExpiries } from '@/lib/derive-wire'
@@ -143,18 +143,67 @@ describe('a live Derive chain (ETH, 25 Dec 2026, read 2026-12-04)', () => {
   })
 })
 
-describe('bet', () => {
-  const market = [.1, .2, .4, .2, .1], mine = [.02, .08, .3, .35, .25]
-  it('loses exactly the stake at worst, is fair at market prices and pays under the user\'s shape', () => {
-    const pnl = bet(market, mine, 100)!
-    expect(Math.min(...pnl)).toBeCloseTo(-100, 9)
-    expect(pnl.reduce((sum, value, index) => sum + value * market[index], 0)).toBeCloseTo(0, 9)
-    expect(pnl.reduce((sum, value, index) => sum + value * mine[index], 0)).toBeGreaterThan(0)
-    expect(pnl.indexOf(Math.max(...pnl))).toBe(4)
+describe('prepared orders', () => {
+  const specs = { tick: .1, step: .01, minimum: .1, baseFee: .5, takerRate: .0003, makerRate: .0001, feeCap: .125 }
+  // A flat 60% vol book around 1000 with a 2% spread, deep enough never to be thin.
+  const strikes = [700, 800, 900, 1000, 1100, 1200, 1300]
+  const price = (type: 'C' | 'P', strike: number) => {
+    const root = .6 * Math.sqrt(.25), d1 = (Math.log(1000 / strike) + root * root / 2) / root
+    const call = 1000 * normalCdf(d1) - strike * normalCdf(d1 - root)
+    return type === 'C' ? call : call - 1000 + strike
+  }
+  const book: BookOption[] = strikes.flatMap(strike => (['C', 'P'] as const).map(type => {
+    const mark = price(type, strike)
+    return { name: `X-1-${strike}-${type}`, strike, type, bid: mark * .99, ask: mark * 1.01, bidSize: 1000, askSize: 1000, mark, bidIv: .59, askIv: .61, markIv: .6 }
+  }))
+  const up: Knot[] = strikes.map((strike, index) => ({ strike, value: index * index / 10 }))
+  const bump: Knot[] = strikes.map((strike, index) => ({ strike, value: 3 - Math.abs(index - 3) }))
+
+  it('rebuilds a payoff from calls and puts by its changes of slope', () => {
+    const knots: Knot[] = [{ strike: 900, value: 2 }, { strike: 1000, value: 0 }, { strike: 1100, value: 1 }, { strike: 1200, value: 4 }]
+    const legs = decompose(knots, true)
+    const payoff = (at: number) => legs.reduce((sum, leg) => sum + leg.units * Math.max(0, leg.type === 'C' ? at - leg.strike : leg.strike - at), 0)
+    for (const knot of knots) expect(payoff(knot.strike)).toBeCloseTo(knot.value, 9)
+    expect(payoff(5000)).toBeCloseTo(4, 9)
+    expect(payoff(0)).toBeCloseTo(2, 9)
   })
-  it('has no trade when the shapes agree or nothing is staked', () => {
-    expect(bet(market, market, 100)).toBeNull()
-    expect(bet(market, mine, 0)).toBeNull()
+
+  it('takes a position whose worst case is its cost, within the amount', () => {
+    const taken = prepare({ knots: bump, book, specs, spot: 1000, amount: 500, mode: 'take' })
+    if (!('legs' in taken)) throw new Error(taken.refused)
+    expect(taken.cost).toBeLessThanOrEqual(500)
+    expect(taken.cost).toBeGreaterThan(470)
+    expect(taken.cost).toBeCloseTo(taken.premium + taken.fees, 9)
+    expect(taken.maxLoss).toBeCloseTo(taken.cost, 6)
+    expect(taken.legs.some(leg => leg.side === 'sell')).toBe(true)
+    expect(taken.legs.every(leg => leg.amount >= specs.minimum && leg.price === (leg.side === 'buy' ? leg.option.ask : leg.option.bid))).toBe(true)
+    // Flat past the last strikes: nothing is left short however far the price runs.
+    expect(taken.pnl(1e7)).toBeCloseTo(taken.pnl(1300), 6)
+    expect(Number.isFinite(taken.maxProfit)).toBe(true)
+    expect(taken.regions).toHaveLength(1)
+    expect(taken.pnl(taken.regions[0].from!)).toBeCloseTo(0, 6)
+    expect(taken.pnl(1000)).toBeCloseTo(taken.maxProfit, 6)
+  })
+
+  it('rests only buys, at the given prices, and refuses a view that needs selling', () => {
+    const limit = (option: BookOption) => Math.floor(option.mark * 1.005 * 10) / 10
+    const rested = prepare({ knots: up, book, specs, spot: 1000, amount: 500, mode: 'rest', limit })
+    if (!('legs' in rested)) throw new Error(rested.refused)
+    expect(rested.legs.every(leg => leg.side === 'buy' && leg.price === limit(leg.option))).toBe(true)
+    expect(rested.maxLoss).toBeCloseTo(rested.cost, 6)
+    expect(rested.maxProfit).toBe(Infinity)
+    expect(prepare({ knots: bump, book, specs, spot: 1000, amount: 500, mode: 'rest', limit })).toEqual({ refused: 'needs-selling' })
+  })
+
+  it('refuses an amount the fees would swallow, and shapes that agree', () => {
+    expect(prepare({ knots: bump, book, specs, spot: 1000, amount: 1, mode: 'take' })).toEqual({ refused: 'small' })
+    expect(prepare({ knots: strikes.map(strike => ({ strike, value: 0 })), book, specs, spot: 1000, amount: 500, mode: 'take' })).toEqual({ refused: 'agrees' })
+  })
+
+  it('reads a vol off the line through bid, mark and ask', () => {
+    const option = book[0]
+    expect(volAtPrice(option, option.mark)).toBeCloseTo(.6, 9)
+    expect(volAtPrice(option, (option.mark + option.ask) / 2)).toBeCloseTo(.605, 9)
   })
 })
 

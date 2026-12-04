@@ -1,0 +1,103 @@
+'use client'
+
+import { useId, useState } from 'react'
+import type { Prepared, Refusal } from '@/domain/orders'
+import { formatPrice } from '@/domain/ranges'
+
+const dollars = (value: number) => `${value < 0 ? '-' : ''}$${Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+const round = (value: number) => `${value < 0 ? '-' : ''}$${Math.round(Math.abs(value)).toLocaleString('en-US')}`
+const REFUSALS: Record<Refusal['refused'], string> = {
+  small: 'Too small to trade here. Try a larger amount.',
+  unpriced: 'The book has no prices to build this trade right now.',
+  agrees: 'Your shape matches the market, so there is nothing to trade.',
+  'needs-selling': 'This view needs options sold, so it can only be taken now.',
+}
+
+/**
+ * The trade behind a drawn shape: the amount, take or rest, what the prepared orders win or lose at each price, the
+ * orders themselves, and the button that would send them. Drawn on the chart's own price axis.
+ */
+export function Trade({ prepared, amount, onAmount, mode, onMode, x, width, left, right, low, high, now }: {
+  prepared: Prepared | Refusal
+  amount: string
+  onAmount: (amount: string) => void
+  mode: 'take' | 'rest'
+  onMode: (mode: 'take' | 'rest') => void
+  /** The chart's price scale and frame. */
+  x: (price: number) => number
+  width: number
+  left: number
+  right: number
+  low: number
+  high: number
+  now?: number
+}) {
+  const group = useId(), clip = `pnl${useId().replace(/\W/g, '')}`
+  const [pressed, setPressed] = useState(false)
+  const ready = 'legs' in prepared ? prepared : null
+  return <section className="trade" aria-label="Your trade">
+    <div className="trade-row">
+      <label>Back it with <span className="trade-amount">$<input type="number" inputMode="decimal" min="1" step="1" value={amount} onChange={event => { setPressed(false); onAmount(event.target.value) }} /></span></label>
+      <span className="trade-mode" role="radiogroup" aria-label="How to trade">
+        {([['take', 'Take now'], ['rest', 'Rest']] as const).map(([value, text]) => <label key={value}>
+          <input type="radio" name={group} checked={mode === value} onChange={() => { setPressed(false); onMode(value) }} />{text}
+        </label>)}
+      </span>
+      <span className="hint">{mode === 'take' ? 'Buys at the book\'s prices, now.' : 'Posts your own prices. You pay only if someone sells to you.'}</span>
+    </div>
+    {!ready && <p className="trade-refused" role="status">{REFUSALS[(prepared as Refusal).refused]}</p>}
+    {ready && (() => {
+      // Straight between strikes, so these prices are every corner of the line.
+      const prices = [low, ...new Set(ready.legs.map(leg => leg.option.strike).filter(strike => strike > low && strike < high).sort((a, b) => a - b)), high]
+      const values = prices.map(ready.pnl)
+      const PANEL = 150, top = 12, bottom = PANEL - 12
+      // A long shot's profit is cut off at eight times the cost, so the loss stays visible.
+      const ceiling = Math.max(1, Math.min(Math.max(...values), ready.cost * 8)), floor = Math.min(0, ...values)
+      const y = (value: number) => Math.round((top + (ceiling - Math.min(ceiling, value)) / (ceiling - floor) * (bottom - top)) * 100) / 100
+      const line = prices.map((price, index) => `${x(price)},${y(values[index])}`).join(' ')
+      const area = `${x(low)},${y(0)} ${line} ${x(high)},${y(0)}`
+      const regions = ready.regions.map(region => region.from === null ? `below ${formatPrice(region.to!)}` : region.to === null ? `above ${formatPrice(region.from)}`
+        : `${formatPrice(region.from)} to ${formatPrice(region.to)}`).join(', ')
+      return <>
+        <dl className="trade-stats">
+          <div><dt>{mode === 'take' ? 'Max loss' : 'Max loss if all fill'}</dt><dd className="loss">{round(ready.maxLoss)}</dd></div>
+          <div><dt>Profit if it ends</dt><dd>{regions || 'nowhere'}</dd></div>
+          <div><dt>Max profit</dt><dd className="profit">{Number.isFinite(ready.maxProfit) ? round(ready.maxProfit) : 'No limit'}</dd></div>
+        </dl>
+        <svg className="trade-chart" viewBox={`0 0 ${width} ${PANEL}`} role="img"
+          aria-label={`Profit or loss by price at expiry: lose up to ${round(ready.maxLoss)}, win ${Number.isFinite(ready.maxProfit) ? `up to ${round(ready.maxProfit)}` : 'without limit'}`}>
+          <defs>
+            <clipPath id={`${clip}a`}><rect x="0" y="0" width={width} height={y(0)} /></clipPath>
+            <clipPath id={`${clip}b`}><rect x="0" y={y(0)} width={width} height={PANEL - y(0)} /></clipPath>
+          </defs>
+          <polygon className="profit" points={area} clipPath={`url(#${clip}a)`} />
+          <polygon className="loss" points={area} clipPath={`url(#${clip}b)`} />
+          <line className="trade-zero" x1={left} x2={width - right} y1={y(0)} y2={y(0)} />
+          {now !== undefined && now > low && now < high && <line className="trade-now" x1={x(now)} x2={x(now)} y1={top} y2={bottom} />}
+          <polyline className="trade-line" points={line} />
+          <text x={left + 4} y={top + 10}>{round(ceiling)}{ceiling < Math.max(...values) || !Number.isFinite(ready.maxProfit) ? ' or more' : ''}</text>
+          <text x={left + 4} y={y(0) - 4}>$0</text>
+          <text x={left + 4} y={bottom - 3}>{round(floor)}</text>
+        </svg>
+        <details className="trade-orders">
+          <summary>{ready.legs.length} order{ready.legs.length === 1 ? '' : 's'}, {dollars(ready.fees)} in fees</summary>
+          <table>
+            <tbody>{ready.legs.map(leg => <tr key={leg.option.name}>
+              <td>{leg.side === 'buy' ? 'Buy' : 'Sell'}</td>
+              <td>{leg.amount}</td>
+              <td>{formatPrice(leg.option.strike)} {leg.option.type === 'C' ? 'call' : 'put'}</td>
+              <td>at {dollars(leg.price)}</td>
+              <td>{leg.thin ? 'More than the book shows at this price' : ''}</td>
+            </tr>)}</tbody>
+          </table>
+        </details>
+        <div className="trade-row">
+          <button type="button" onClick={() => setPressed(true)}>
+            {mode === 'take' ? `Take now for ${dollars(ready.cost)}` : `Post ${ready.legs.length} resting order${ready.legs.length === 1 ? '' : 's'}`}
+          </button>
+          {pressed && <span role="status">Trading is not connected yet. Nothing was sent.</span>}
+        </div>
+      </>
+    })()}
+  </section>
+}

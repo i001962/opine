@@ -1,16 +1,18 @@
 'use client'
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { bet, profitRegions } from '@/domain/bet'
 import type { Coefficients } from '@/domain/distribution'
+import { expectedPayoff, prepare, targetAtStrikes, volAtPrice, type BookOption, type Specs } from '@/domain/orders'
 import { binForOutcome, fitShares, formatPrice, movedShareAtOrAbove, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove, type RangeBin } from '@/domain/ranges'
+
+import { Trade } from './Trade'
 
 const LEFT = 8, RIGHT = 8, TOP = 24, BOTTOM = 51
 /** The plot runs past the outermost strikes to where the curve leaves this much chance, at most this share of the strike span. */
 const TAIL_CHANCE = .005, TAIL_REACH = .25
 
 /** Metalog's PositionChart over prices: the market's share per range, a curve fitted through it, and the user's own curve. */
-export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
+export function DistributionChart({ ranges, shares, now, band, mine, onMine, book, specs, reprice }: {
   ranges: RangeBin[]
   /** Probability per range. */
   shares: number[]
@@ -21,6 +23,11 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
   /** The user's own shape, as metalog coefficients of log price. */
   mine?: Coefficients | null
   onMine?: (mine: Coefficients | null) => void
+  /** The live book and the asset's trading rules, for preparing orders. */
+  book?: readonly BookOption[]
+  specs?: Specs
+  /** Shares per range if these options' best bids stood at these vols. */
+  reprice?: (bids: Record<string, number>) => number[] | null
 }) {
   const drag = useRef<{ x: number; y: number; width: number; moved: boolean; armed: boolean; timer?: ReturnType<typeof setTimeout>; from: Coefficients; median: number } | null>(null)
   // A finger must rest on the chart for a moment before it shapes the curve, so a swipe still scrolls the page.
@@ -97,8 +104,21 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
   }) : []
   // How much the user puts behind their shape: the most they can lose.
   const [amount, setAmount] = useState('100')
-  const pnl = own?.shares ? bet(shares, own.shares, Number(amount)) : null
-  const money = (value: number) => `${value < 0 ? '-' : ''}$${Math.round(Math.abs(value)).toLocaleString('en-US')}`
+  const [mode, setMode] = useState<'take' | 'rest'>('take')
+  const trade = useMemo(() => {
+    if (!mine || !market || !own?.shares || !book || !specs || !now) return null
+    const user = priceCurve(mine)
+    // The user's own price for an option: its mark, moved by what their shape adds to its expected payoff, floored to
+    // a tick and kept a tick under the ask so the order waits on the book.
+    const limit = (option: BookOption) => {
+      const fair = option.mark + expectedPayoff(user, option.type, option.strike) - expectedPayoff(market, option.type, option.strike)
+      return Math.floor(Math.min(fair, option.ask > 0 ? option.ask - specs.tick : fair) / specs.tick + 1e-9) * specs.tick
+    }
+    const prepared = prepare({ knots: targetAtStrikes(ranges, shares, own.shares), book, specs, spot: now, amount: Number(amount), mode, limit })
+    // Resting buys become the best bids, which is how they move the shape everyone sees.
+    const after = mode === 'rest' && 'legs' in prepared ? reprice?.(Object.fromEntries(prepared.legs.map(leg => [leg.option.name, volAtPrice(leg.option, leg.price)]))) ?? null : null
+    return { prepared, after }
+  }, [mine, market, own, book, specs, now, ranges, shares, amount, mode, reprice])
   // The user's shape starts as the market's: the first drag or arrow key makes it theirs, with nothing to switch on.
   const shape = onMine ? mine ?? fit : null
   // The user's curve may stand up to twice as tall as the market before it runs off the top.
@@ -210,6 +230,10 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
         })()}
         {line && <path className="chart-crowd-curve" pointerEvents="none" d={steps(line)} />}
         {own && <path className="chart-mine-curve" pointerEvents="none" d={steps(own.line)} />}
+        {trade?.after && <path className="chart-after" pointerEvents="none" d={bars.filter(bar => !bar.tail).map((bar, index) => {
+          const level = y(Math.min(peak, trade.after![ranges.indexOf(bar.range)] / (bar.to - bar.from)))
+          return `${index ? 'L' : 'M'}${x(bar.from)},${level} L${x(bar.to)},${level}`
+        }).join(' ')} />}
         <line x1={LEFT} x2={width - RIGHT} y1={axis} y2={axis} className="chart-axis" />
         {ticks.filter(tick => tick === edge || Math.abs(x(tick) - x(edge)) > 56).map(tick => <text key={tick}
           x={x(tick)} y={HEIGHT - 28} textAnchor={x(tick) < 40 ? 'start' : x(tick) > width - 40 ? 'end' : 'middle'} className={tick === edge ? 'chart-tick-asked' : undefined}>
@@ -229,6 +253,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
       <span className="distribution-crowd">Market</span>
       {bars.some(bar => bar.tail) && <span className="distribution-tail">Past the last strike</span>}
       {bands.length > 0 && <span className="distribution-band">Bid to ask</span>}
+      {trade?.after && <span className="distribution-after">Market with your orders</span>}
       {own && <span className="distribution-mine">You{onMine && <button type="button" onClick={() => onMine(null)}>Reset</button>}</span>}
       {/* A tail with no curve to shape it has no bar, so its share is stated here instead of dropped. */}
       {ranges.filter(range => (range.lower === null || range.upper === null) && !bars.some(bar => bar.range === range))
@@ -238,38 +263,8 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
       {shape && !mine && <span className="hint"><span className="touch-only">Hold and drag</span><span className="mouse-only">Drag</span> the chart to draw your own shape.</span>}
       {own?.widest && Math.abs(own.widest.mine - own.widest.market) >= .005 && <span aria-live="polite">Biggest difference: {own.widest.range.label}. Market {percent(own.widest.market)}, you {percent(own.widest.mine)}.</span>}
     </div>}
-    {mine && onMine && <section className="bet" aria-label="Your trade">
-      <div className="bet-row">
-        <label>Back it with <span className="bet-amount">$<input type="number" inputMode="decimal" min="1" step="1" value={amount} onChange={event => setAmount(event.target.value)} /></span></label>
-        {/* Trading is not connected yet. */}
-        <button type="button" disabled>Execute</button>
-      </div>
-      {pnl && (() => {
-        const most = Math.max(...pnl), stake = Number(amount)
-        // Drawn on the chart's own price axis. A long shot's profit is cut off at eight times the stake so the loss stays visible.
-        const PANEL = 150, top = 12, bottom = PANEL - 12, high = Math.min(most, stake * 8), low = -stake
-        const at = (value: number) => round(top + (high - Math.min(high, value)) / (high - low) * (bottom - top))
-        const steps = bars.map(bar => ({ bar, value: pnl[ranges.indexOf(bar.range)] }))
-        return <>
-          <dl className="bet-stats">
-            <div><dt>Max loss</dt><dd className="loss">{money(stake)}</dd></div>
-            <div><dt>Profit if it ends</dt><dd>{profitRegions(ranges, pnl)}</dd></div>
-            <div><dt>Max profit</dt><dd className="profit">{money(most)}</dd></div>
-          </dl>
-          <svg className="bet-chart" viewBox={`0 0 ${width} ${PANEL}`} role="img" aria-label={`Profit or loss by price at expiry: lose up to ${money(stake)}, win up to ${money(most)}`}>
-            {steps.map(({ bar, value }) => <rect key={bar.range.tierId} className={value > 0 ? 'profit' : 'loss'}
-              x={x(bar.from)} width={Math.max(0, round(x(bar.to) - x(bar.from)))} y={Math.min(at(0), at(value))} height={Math.abs(at(value) - at(0))} />)}
-            <line className="bet-zero" x1={LEFT} x2={width - RIGHT} y1={at(0)} y2={at(0)} />
-            {now !== undefined && <line className="bet-now" x1={x(clamp(now))} x2={x(clamp(now))} y1={top} y2={bottom} />}
-            <path className="bet-line" d={steps.map(({ bar, value }, index) => `${index ? 'L' : 'M'}${x(bar.from)},${at(value)} L${x(bar.to)},${at(value)}`).join(' ')} />
-            <text x={LEFT + 4} y={top + 10}>{money(high)}{high < most ? ' or more' : ''}</text>
-            <text x={LEFT + 4} y={at(0) - 4}>$0</text>
-            <text x={LEFT + 4} y={bottom - 3}>{money(-stake)}</text>
-          </svg>
-          <p className="hint">Estimated at current market prices, before fees and spread.</p>
-        </>
-      })()}
-    </section>}
+    {mine && onMine && trade && <Trade prepared={trade.prepared} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
+      x={x} width={width} left={LEFT} right={RIGHT} low={low} high={high} now={now} />}
     <div className="distribution-selection" role="status" aria-label="Selected range">{selected ? describe(selected.range) : ''}</div>
   </>
 }

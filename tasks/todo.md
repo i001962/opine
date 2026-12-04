@@ -71,3 +71,25 @@ No orders, no account, nothing signed. This puts on the chart the two things bot
 - [x] `Market.tsx`: hold the user's curve, add and reset controls, band in the facts line
 - [x] Tests, `npm run check`, browser pass
 - [x] Codex review of the diff, fixes applied (verdict 'fix before accepting'; both findings taken: the user's numbers are now one monotone map of the market's distribution, and a lost market fit withholds the comparison and keeps Remove)
+
+# Step 2b: prepared orders, up to the Execute button
+
+Nothing is signed or sent. The page turns the drawn shape and the amount into the real Derive orders it would place, priced off the live book, and stops at the button.
+
+## Plan refinement
+
+- **Objective:** After drawing a shape and entering an amount, the user sees the exact orders (instrument, side, size, limit price, fees), what they cost, the profit or loss at every price computed from those orders, a Take or Rest choice, and a final button; success is those numbers being reproducible from the live book by hand, with no account code and nothing sent.
+- **System fit:** Outcome (know exactly what pressing the button would do) → capability (`src/domain/orders.ts`, pure) → evidence (live bid, ask and sizes per option from the tickers already subscribed, tick, step, minimum and fee rates from Derive's instrument list) → prepared action (the order list) → display (`Trade` panel under the chart); authority and execution stay absent, and the button says so when pressed.
+- **Reuse and simplicity:** A payoff that is straight between strikes is exactly a set of calls above and puts below its lowest point, so the engine is a slope-change decomposition, not an optimiser; it replaces the stand-in `bet.ts` payout for display; Rest reuses `impliedDistribution` for the resulting shape; no new dependency, no depth subscription.
+- **Evidence and unknowns:** Top-of-book only: an order larger than the size shown at the best price is flagged, not repriced; fees follow the instrument's own `base_fee`, `taker_fee_rate`, `maker_fee_rate` and `mark_price_fee_rate_cap` and are not checked against a real fill; margin for sold legs is not modelled (the position's payoff never goes below zero at expiry, so the premium is the worst case at expiry only if every leg fills, which is why Take is meant for an all-or-nothing route and Rest only buys).
+- **Verification:** `npm run check` with tests (legs reproduce the target payoff at every strike, cost plus fees equals the amount within rounding, worst case equals the stated max loss, Rest has no sells, a narrower shape has no Rest); browser pass on ETH and a thin asset for both modes; Codex reviews the engine.
+- **Resource budget:** One new domain file, one new component, wire specs and prices through `derive-wire.ts`; replan if the decomposition needs more than about a dozen orders for ordinary shapes or fees eat small stakes.
+
+## Plan
+
+- [x] Wire: bid, ask, sizes and mark per option; tick, step, minimum and fee rates per asset
+- [x] `orders.ts`: target payoff at strikes, legs, pricing, sizing to the amount, summary; tests
+- [x] Rest: buy-only (convex) version at the user's own fair price, and the resulting shape
+- [x] `Trade` panel: amount, Take or Rest, stats, profit and loss from the legs, order list, final button
+- [x] `npm run check`, browser pass
+- [ ] Codex review, fixes applied

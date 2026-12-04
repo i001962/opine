@@ -1,7 +1,7 @@
 import { rangesFromBoundaries, type RangeBin } from './ranges'
 
 /** One option's implied vols as decimals (0.7 is 70%); 0 means that side is missing. */
-export type OptionQuote = { strike: number; type: 'C' | 'P'; bidIv: number; askIv: number; markIv: number }
+export type OptionQuote = { strike: number; type: 'C' | 'P'; bidIv: number; askIv: number; markIv: number; name?: string }
 
 export type Chain = {
   /** Forward price for the expiry. */

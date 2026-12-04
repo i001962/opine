@@ -1,4 +1,5 @@
-import { parseExpiries, slim, type Expiry, type Instrument, type Tickers } from './derive-wire'
+import type { Specs } from '@/domain/orders'
+import { parseExpiries, parseSpecs, slim, type Expiry, type Instrument, type Tickers } from './derive-wire'
 
 /** Server-side reads of Derive's public API. Derive sends no CORS allow-origin, so the browser cannot make these. */
 const API = process.env.DERIVE_API_URL ?? 'https://api.derive.xyz/v3'
@@ -40,8 +41,9 @@ export function listAssets(): Promise<string[]> {
   })
 }
 
-export function listExpiries(asset: string): Promise<Expiry[]> {
-  return cached(`expiries:${asset}`, 5 * 60_000, async () => {
+/** An asset's option dates and its trading rules, from one read of its instrument list. */
+export function readAsset(asset: string): Promise<{ expiries: Expiry[]; specs: Specs | null }> {
+  return cached(`asset:${asset}`, 5 * 60_000, async () => {
     const instruments: Instrument[] = []
     for (let page = 1; page <= 10; page++) {
       const result = await post('get_all_instruments', { currency: asset, expired: false, instrument_type: 'option', page, page_size: 1000 }) as
@@ -49,7 +51,7 @@ export function listExpiries(asset: string): Promise<Expiry[]> {
       instruments.push(...result.instruments)
       if (page >= result.pagination.num_pages) break
     }
-    return parseExpiries(instruments, Date.now())
+    return { expiries: parseExpiries(instruments, Date.now()), specs: parseSpecs(instruments) }
   })
 }
 

@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Coefficients } from '@/domain/distribution'
 import { impliedDistribution } from '@/domain/implied'
+import type { Specs } from '@/domain/orders'
 import { formatPrice, rangeEdges } from '@/domain/ranges'
 import { DERIVE_WS, parseChain, tickerChannel, type Expiry, type Tickers } from '@/lib/derive-wire'
 import { DistributionChart } from './DistributionChart'
@@ -55,12 +56,13 @@ function Pick({ label, value, options }: { label: string; value: string; options
 }
 
 /** The question, its two choices, and the answer: drawn from the server's first read, then kept current by Derive's socket. */
-export function Market({ assets, asset, expiries, expiry, tickers: first, error }: {
+export function Market({ assets, asset, expiries, expiry, tickers: first, specs, error }: {
   assets: string[]
   asset: string
   expiries: Expiry[]
   expiry?: Expiry
   tickers?: Tickers
+  specs?: Specs
   error?: string
 }) {
   const [tickers, setTickers] = useState(first)
@@ -110,7 +112,14 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, error 
         catch { return null }
       }
       const narrow = side(-implied.slack.below), wide = side(implied.slack.above)
-      return { chain, implied, band: narrow && wide && implied.slack.below + implied.slack.above > 0 ? [narrow, wide] as const : undefined }
+      // The shape as it would read with these options' best bids raised: how resting orders move it.
+      const reprice = (bids: Record<string, number>) => {
+        try {
+          const { shares } = impliedDistribution({ ...chain, quotes: chain.quotes.map(quote => ({ ...quote, bidIv: Math.max(quote.bidIv, bids[quote.name ?? ''] ?? 0) })) }, rangeEdges(implied.ranges))
+          return shares.length === implied.shares.length ? shares : null
+        } catch { return null }
+      }
+      return { chain, implied, reprice, band: narrow && wide && implied.slack.below + implied.slack.above > 0 ? [narrow, wide] as const : undefined }
     } catch (failure) {
       return { failure: failure instanceof Error ? failure.message : 'These prices could not be read.' }
     }
@@ -133,7 +142,7 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, error 
         {/* A shape resting mostly on Derive's model, not on orders, is said up front; the rest waits in the details. */}
         {read.implied.quoted * 2 < read.implied.strikes && <strong> Thin book: {read.implied.quoted} of {read.implied.strikes} strikes have both a bid and an ask.</strong>}
       </p>
-      <DistributionChart ranges={read.implied.ranges} shares={read.implied.shares} now={read.chain.spot || undefined} band={read.band} mine={mine} onMine={setMine} />
+      <DistributionChart ranges={read.implied.ranges} shares={read.implied.shares} now={read.chain.spot || undefined} band={read.band} mine={mine} onMine={setMine} book={read.chain.quotes} specs={specs} reprice={read.reprice} />
       <details className="method">
         <summary>How this is read</summary>
         <ul>
