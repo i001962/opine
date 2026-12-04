@@ -158,6 +158,9 @@ describe('a live Derive chain (ETH, 25 Dec 2026, read 2026-12-04)', () => {
     expect(after.quantile(.9)).toBeCloseTo(before.quantile(.9), 6)
     expect(after.quantile(.1)).toBeCloseTo(before.quantile(.1) * .97 * .97, 6)
     expect(priceCurve(tilt(fit, 'right', 1.03)!).quantile(.1)).toBeCloseTo(before.quantile(.1), 6)
+    const pressed = priceCurve(tilt(fit, 'left', 1.05)!)
+    expect(pressed.quantile(.9)).toBeCloseTo(before.quantile(.9), 6)
+    expect(pressed.quantile(.5)).toBeLessThan(before.quantile(.5) * 1.05)
     expect(tilt(fit, 'left', 3)).toBeNull()
   })
 

@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Coefficients } from '@/domain/distribution'
 import { costNow, prepare, restLimit, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type Prepared, type Refusal, type Specs } from '@/domain/orders'
-import { binForOutcome, fitShares, formatPrice, lean, middleSlope, movedShareAtOrAbove, peak as sharpened, shareNear, tilt, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove, type RangeBin } from '@/domain/ranges'
+import { binForOutcome, fitShares, formatPrice, lean, middleSlope, movedShareAtOrAbove, peak as sharpened, tilt, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove, type RangeBin } from '@/domain/ranges'
 
 import { Trade } from './Trade'
 
@@ -12,7 +12,7 @@ const LEFT = 8, RIGHT = 8, TOP = 24, BOTTOM = 51
 const TAIL_CHANCE = .005, TAIL_REACH = .25
 
 /** Metalog's PositionChart over prices: the market's share per range, a curve fitted through it, and the user's own curve. */
-export function DistributionChart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, forward, years }: {
+type Props = {
   ranges: RangeBin[]
   /** Probability per range. */
   shares: number[]
@@ -31,12 +31,25 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
   /** The expiry's forward price and the years left to it. */
   forward?: number
   years?: number
-}) {
+}
+
+/**
+ * While a hand is reshaping the curve, the market under it is held as it was when the gesture began: a tick would
+ * rescale the frame and move the curve by itself. The live picture returns when the hand lets go.
+ */
+export function DistributionChart(props: Props) {
+  const [held, setHeld] = useState<Pick<Props, 'ranges' | 'shares' | 'now' | 'band'> | null>(null)
+  return <Chart {...props} {...held} onShaping={on => setHeld(on ? { ranges: props.ranges, shares: props.shares, now: props.now, band: props.band } : null)} />
+}
+
+function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, forward, years, onShaping }: Props & { onShaping: (on: boolean) => void }) {
   const drag = useRef<{ x: number; y: number; width: number; moved: boolean; armed: boolean; timer?: ReturnType<typeof setTimeout>; from: Coefficients; median: number; grab: 'body' | 'left' | 'right'; at: number } | null>(null)
   // A finger must rest on the chart for a moment before it shapes the curve, so a swipe still scrolls the page.
   const HOLD_MS = 180
   const [held, setHeld] = useState(false)
-  const release = () => { clearTimeout(drag.current?.timer); drag.current = null; setHeld(false) }
+  // True while a drag or pinch is reshaping the curve: the trade below waits for the hand to let go.
+  const [shaping, setShaping] = useState(false)
+  const release = () => { clearTimeout(drag.current?.timer); drag.current = null; setHeld(false); if (shaping) { setShaping(false); onShaping(false) } }
   // Two fingers pinch the curve narrower or spread it wider, by how far apart they are against where they started.
   const fingers = useRef(new Map<number, { x: number; y: number }>())
   const pinch = useRef<{ apart: number; from: Coefficients; upright: boolean } | null>(null)
@@ -136,7 +149,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
   }, [editing, mine, amount, mode])
   const key = mine && market && own?.shares && book && specs && now ? `${mine.join()}|${amount}|${mode}|${asked}` : ''
   const [trade, setTrade] = useState<{ key: string; prepared: Prepared | Refusal; after: number[] | null } | null>(null)
-  if ((trade?.key ?? '') !== key) {
+  if ((trade?.key ?? '') !== key && !(shaping && trade)) {
     if (!key || !mine || !market || !own?.shares || !book || !specs || !now) setTrade(null)
     else {
       const user = priceCurve(mine)
@@ -214,7 +227,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
         onPointerDown={event => {
           if (event.pointerType === 'touch') {
             fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
-            if (fingers.current.size === 2 && shape) { release(); pinch.current = { apart: apart(), from: shape, upright: upright() }; return }
+            if (fingers.current.size === 2 && shape) { release(); pinch.current = { apart: apart(), from: shape, upright: upright() }; setShaping(true); onShaping(true); return }
           }
           selectAt(event.clientX)
           if (!shape || event.button !== 0) return
@@ -243,8 +256,13 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
           // A finger that moves before the hold registers is scrolling or pointing, not shaping.
           if (!start.armed) { if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) release(); return }
           // As in Metalog, a press that barely moves is a tap, not a drag.
-          if (!start.moved && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6) return
-          start.moved = true
+          // The drag is measured from where it becomes one, so the curve starts moving from rest, not with a hop.
+          if (!start.moved) {
+            if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6) return
+            start.moved = true; start.x = event.clientX; start.y = event.clientY
+            setShaping(true); onShaping(true)
+            return
+          }
           // Sideways moves the curve by the same distance on the price axis. Its peak follows the pointer: up makes it
           // taller and narrower, down flatter and wider.
           const moved = (event.clientX - start.x) / start.width * width / plotWidth * span
@@ -254,14 +272,13 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
             // centre toward itself with the far side held still, pressed down it sends the centre back. Small
             // vertical wobble is ignored.
             const lift = event.clientY - start.y, rise = Math.sign(lift) * Math.max(0, Math.abs(lift) - 12)
-            const pulled = lean(start.from, grab, Math.max(.2, 1 + moved / start.at)) ?? start.from
-            if (!rise) { onMine?.(pulled); return }
-            // How far the centre moves is searched for: of the shapes within reach, the one that stands closest to
-            // where the pointer asks at the grabbed price, as drawn (a taller middle grows the frame).
-            const drawn = (next: Coefficients) => shareNear(next, start.at) * Math.min(middleSlope(next), fit ? middleSlope(fit) : Infinity)
-            const want = drawn(pulled) * Math.exp(-rise / 90)
-            const reach = Array.from({ length: 81 }, (_, index) => tilt(pulled, grab, Math.exp((index - 40) / 200))).filter(next => next != null)
-            onMine?.(reach.reduce((best, next) => Math.abs(drawn(next) - want) < Math.abs(drawn(best) - want) ? next : best, pulled))
+            // The centre travels as far on the price axis as the pointer rises on screen. A shape that would not be
+            // valid is not drawn: the curve waits where it was until the pointer comes back into reach.
+            const toward = (grab === 'left' ? rise : -rise) / start.width * width / plotWidth * span / start.median
+            const pulled = lean(start.from, grab, Math.max(.2, 1 + moved / start.at))
+            const next = pulled && tilt(pulled, grab, Math.max(.5, 1 + toward))
+            // Pressing a tail down narrows the curve, and it stops at the same narrowest width as every other gesture.
+            if (next && !(fit && next[1] < NARROWEST * fit[1] && next[1] < start.from[1])) onMine?.(next)
             return
           }
           // With Shift held, up and down sharpen or flatten the middle instead of narrowing or widening the whole shape.

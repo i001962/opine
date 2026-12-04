@@ -103,17 +103,13 @@ export function lean(fit: Coefficients, side: 'left' | 'right', times: number): 
 /**
  * A curve stretched toward one side: its median is multiplied by `times` and that side's tail moves twice as far,
  * while the other side's 10% or 90% price stays where it is. The metalog's first two terms: the centre moves and the
- * width pays for it. Null if the result is not a valid curve.
+ * width pays for it. Away from that side the curve narrows instead, by less and less: its width eases toward zero
+ * and never gets there, so the curve never snaps. Null if the result is not a valid curve.
  */
 export function tilt(fit: Coefficients, side: 'left' | 'right', times: number): Coefficients | null {
-  const shift = Math.log(times), wider = (side === 'left' ? -shift : shift) / Math.log(9)
+  const toward = side === 'left' ? -1 : 1, asked = toward * Math.log(times) / Math.log(9)
+  const wider = asked < 0 ? fit[1] * Math.expm1(asked / fit[1]) : asked, shift = toward * wider * Math.log(9)
   try { return validateCoefficients(fit.map((value, index) => index === 0 ? value + shift : index === 1 ? value + wider : value)) } catch { return null }
-}
-
-/** The chance of ending within 1% of a price: how high the curve stands there. */
-export function shareNear(fit: Coefficients, price: number): number {
-  const curve = priceCurve(fit)
-  return curve.cdf(price * 1.01) - curve.cdf(price * .99)
 }
 
 /** How tall a curve stands at its median: the reciprocal of this is its density there, on the log-price axis. */
@@ -136,13 +132,12 @@ export function peak(fit: Coefficients, times: number): Coefficients {
     try { return validateCoefficients(next) } catch { return null }
   }
   // ponytail: the validator is a sufficient test, so some honest shapes are out of reach; an exact one widens this.
-  let best = fit, near = 1, far = times
-  for (let step = 0; step < 14; step++) {
-    const next = at(far)
-    if (next) { best = next; if (far === times) break; near = far; far = Math.sqrt(far * times) } else far = Math.sqrt(near * far)
-    if (next && far === near) break
-  }
-  return best
+  const asked = at(times)
+  if (asked) return asked
+  // Narrowed all the way to the edge, so the curve arrives there smoothly and then holds still.
+  let near = 1, far = times
+  for (let step = 0; step < 30; step++) { const middle = Math.sqrt(near * far); if (at(middle)) near = middle; else far = middle }
+  return at(near) ?? fit
 }
 
 /** The coefficients behind `curveFromShares`. */
