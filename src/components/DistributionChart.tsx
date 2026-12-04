@@ -121,7 +121,7 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
     const above = (price: number | null, open: number) => price === null ? open : movedShareAtOrAbove(ranges, shares, market, curve, price)
     // The range where the user and the market differ most, to read the disagreement back.
     const gaps = ranges.map((range, index) => ({ range, market: shares[index], mine: above(range.lower, 1) - above(range.upper, 0) }))
-    return { line, above, shares: gaps.map(gap => gap.mine), widest: gaps.reduce((best, gap) => Math.abs(gap.mine - gap.market) > Math.abs(best.mine - best.market) ? gap : best) }
+    return { line, above, shares: gaps.map(gap => gap.mine) }
   }, [mine, market, ranges, shares, low, high])
   // The band's reach on each bar that has both edges: the lowest and highest density the two shapes and the estimate give it.
   const bands = band ? bars.flatMap(bar => {
@@ -183,7 +183,6 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
   const x = (value: number) => round(plotLeft + (value - low) / span * plotWidth)
   const y = (value: number) => round(axis - value / peak * plotHeight)
   const clamp = (value: number) => Math.min(high, Math.max(low, value))
-  const percent = (share: number) => share > 0 && share < .01 ? '<1%' : share < 1 && share > .99 ? '>99%' : `${Math.round(share * 100)}%`
   const describe = (range: RangeBin) => `${range.label}: ${(shares[ranges.indexOf(range)] * 100).toFixed(1)}%`
   // Every bar edge is labeled; on narrow or many-range charts every nth, keeping the last edge.
   const LABEL_SPACE = 64
@@ -312,7 +311,6 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
     </div>
     {onMine && (fit || mine) && <div className="chart-tools">
       {shape && !mine && <span className="hint"><span className="touch-only">Hold and drag</span><span className="mouse-only">Drag</span> the chart to draw your own shape.</span>}
-      {own?.widest && Math.abs(own.widest.mine - own.widest.market) >= .005 && <span aria-live="polite">Biggest difference: {own.widest.range.label}. Market {percent(own.widest.market)}, you {percent(own.widest.mine)}.</span>}
     </div>}
     {mine && onMine && trade && <Trade prepared={trade.prepared} live={live} onRequote={() => setAsked(asked + 1)} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
       tick={specs?.tick ?? .01} x={x} width={width} left={LEFT} right={RIGHT} low={low} high={high} now={now} />}

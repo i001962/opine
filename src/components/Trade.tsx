@@ -45,12 +45,12 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
   const slip = mode === 'take' ? limit - (ready?.cost ?? 0) : 0
   return <section className="trade" aria-label="Your trade">
     <div className="trade-row trade-setup">
-      <label>Back it with <span className="trade-amount">$<input type="number" inputMode="decimal" min="1" step="1" value={amount} onChange={event => { setPressed(false); onAmount(event.target.value) }} /></span></label>
       <span className="trade-mode" role="radiogroup" aria-label="How to trade">
         {([['take', 'Take now'], ['rest', 'Rest']] as const).map(([value, text]) => <label key={value}>
           <input type="radio" name={group} checked={mode === value} onChange={() => { setPressed(false); onMode(value) }} />{text}
         </label>)}
       </span>
+      <label>Back it with <span className="trade-amount">$<input type="number" inputMode="decimal" min="1" step="1" value={amount} onChange={event => { setPressed(false); onAmount(event.target.value) }} /></span></label>
       <span className="hint">{mode === 'take' ? 'Fills at the book\'s prices when you press, within your limit.' : 'Posts your own prices. You pay only if someone sells to you.'}</span>
     </div>
     {!ready && <p className="trade-refused" role="status">{REFUSALS[(prepared as Refusal).refused]} <button type="button" className="quiet" onClick={onRequote}>Try again</button></p>}

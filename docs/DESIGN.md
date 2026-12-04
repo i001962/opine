@@ -95,4 +95,4 @@ Once a shape is drawn the page shows the amount, Take or Rest, the profit or los
 
 Still open: whose Derive account trades (the user's own wallet with a session key, or a house account).
 
-- **No question line, no hover** (jango, 2026-12-04): the "X% chance it ends at or above $Y, you say Z%" line, the dashed price marker, the shaded side and the range callout were removed. The chart is for shaping; the comparison that stays is "Biggest difference".
+- **No question line, no hover** (jango, 2026-12-04): the "X% chance it ends at or above $Y, you say Z%" line, the dashed price marker, the shaded side and the range callout were removed. The "Biggest difference" line went the same day. The chart is for shaping, and the two curves are the comparison.
