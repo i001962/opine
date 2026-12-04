@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Coefficients } from '@/domain/distribution'
 import { costNow, prepare, restLimit, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type Prepared, type Refusal, type Specs } from '@/domain/orders'
-import { binForOutcome, fitShares, formatPrice, lean, movedShareAtOrAbove, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove, type RangeBin } from '@/domain/ranges'
+import { binForOutcome, fitShares, formatPrice, lean, middleSlope, movedShareAtOrAbove, peak as sharpened, shareNear, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove, type RangeBin } from '@/domain/ranges'
 
 import { Trade } from './Trade'
 
@@ -39,7 +39,8 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
   const release = () => { clearTimeout(drag.current?.timer); drag.current = null; setHeld(false) }
   // Two fingers pinch the curve narrower or spread it wider, by how far apart they are against where they started.
   const fingers = useRef(new Map<number, { x: number; y: number }>())
-  const pinch = useRef<{ apart: number; from: Coefficients } | null>(null)
+  const pinch = useRef<{ apart: number; from: Coefficients; upright: boolean } | null>(null)
+  const upright = () => { const [a, b] = [...fingers.current.values()]; return !!a && !!b && Math.abs(a.y - b.y) > Math.abs(a.x - b.x) }
   const apart = () => { const [a, b] = [...fingers.current.values()]; return a && b ? Math.max(24, Math.hypot(a.x - b.x, a.y - b.y)) : 0 }
   const lift = (event: { pointerId: number }) => { fingers.current.delete(event.pointerId); pinch.current = null; release() }
   // What the wheel listener below reshapes: it is attached once, so it reads the latest shape from here.
@@ -158,6 +159,11 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
     const now = fit && fit[1] > 0 ? from[1] / fit[1] : null
     onMine?.(reshape(from, times, now ? Math.min(WIDEST / now, Math.max(NARROWEST / now, spread)) : spread))
   }
+  // The middle may stand a fifth as tall as the market's or five times as tall.
+  const sharpen = (from: Coefficients, times: number) => {
+    const tall = fit ? middleSlope(fit) / middleSlope(from) : null
+    return sharpened(from, tall ? Math.min(5 / tall, Math.max(.2 / tall, times)) : times)
+  }
   useEffect(() => { reshaping.current = { shape, move } })
   // The frame grows to hold the user's curve whole, so its peak is never cut off at the top.
   const peak = Math.max(marketPeak, ...bands.map(item => item.highest), ...(own ? own.line.map(bucket => bucket.density) : []))
@@ -208,7 +214,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
         onPointerDown={event => {
           if (event.pointerType === 'touch') {
             fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
-            if (fingers.current.size === 2 && shape) { release(); pinch.current = { apart: apart(), from: shape }; return }
+            if (fingers.current.size === 2 && shape) { release(); pinch.current = { apart: apart(), from: shape, upright: upright() }; return }
           }
           selectAt(event.clientX)
           if (!shape || event.button !== 0) return
@@ -225,7 +231,13 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
         }}
         onPointerMove={event => {
           if (fingers.current.has(event.pointerId)) fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
-          if (pinch.current) { move(pinch.current.from, 1, apart() / pinch.current.apart); return }
+          if (pinch.current) {
+            // Fingers side by side squeeze the width; one above the other stretch the middle taller or press it flat.
+            const by = apart() / pinch.current.apart
+            if (!pinch.current.upright) move(pinch.current.from, 1, by)
+            else onMine?.(sharpen(pinch.current.from, by))
+            return
+          }
           const start = drag.current
           if (!start) return selectAt(event.clientX)
           // A finger that moves before the hold registers is scrolling or pointing, not shaping.
@@ -237,8 +249,19 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
           // taller and narrower, down flatter and wider.
           const moved = (event.clientX - start.x) / start.width * width / plotWidth * span
           if (start.grab !== 'body') {
-            const pulled = lean(start.from, start.grab, Math.max(.2, 1 + moved / start.at))
-            if (pulled) onMine?.(pulled)
+            // A tail follows the pointer both ways: sideways it reaches further or pulls in, and up or down the curve
+            // under the pointer rises or falls while the middle sharpens or flattens to pay for it. Small vertical
+            // wobble is ignored.
+            const lift = event.clientY - start.y, rise = Math.sign(lift) * Math.max(0, Math.abs(lift) - 12)
+            const pulled = lean(start.from, start.grab, Math.max(.2, 1 + moved / start.at)) ?? start.from
+            if (!rise) { onMine?.(pulled); return }
+            // Sharpening raises the curve at some prices and lowers it at others, so the amount is searched for: of
+            // the shapes within reach, the one that stands closest to where the pointer asks at the grabbed price.
+            // Height is taken as drawn: a sharper middle grows the frame, which lowers everything else on screen.
+            const drawn = (next: Coefficients) => shareNear(next, start.at) * Math.min(middleSlope(next), fit ? middleSlope(fit) : Infinity)
+            const want = drawn(pulled) * Math.exp(-rise / 90)
+            const reach = Array.from({ length: 17 }, (_, index) => sharpen(pulled, Math.exp((index - 8) / 8)))
+            onMine?.(reach.reduce((best, next) => Math.abs(drawn(next) - want) < Math.abs(drawn(best) - want) ? next : best, pulled))
             return
           }
           move(start.from, Math.max(.05, 1 + moved / start.median), Math.exp(Math.max(-2, Math.min(2, (event.clientY - start.y) / 140))))
@@ -257,7 +280,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
           const step = event.key === 'ArrowLeft' ? -1 : 1
           setEdgeAt(curve ? ask(edge + span * .015 * step) : edges[Math.min(edges.length - 1, Math.max(0, edges.indexOf(edge) + step))])
         }}>
-        <desc id={descriptionId}>Bars show the chance of each price range divided by its width; the line is a smooth curve through them. The dashed bars at either end are the tails beyond the listed strikes. Point at a price to ask the chance of ending at or above it.{shape ? ' Drag to draw your own shape: sideways to move it, up to make it taller and narrower, down to make it flatter and wider. Drag one of its tails sideways to pull that tail alone. Pinch to narrow it or spread to widen it. The left and right arrows move it; up and down do the same as dragging.' : ' The arrow keys move the price asked.'}</desc>
+        <desc id={descriptionId}>Bars show the chance of each price range divided by its width; the line is a smooth curve through them. The dashed bars at either end are the tails beyond the listed strikes. Point at a price to ask the chance of ending at or above it.{shape ? ' Drag to draw your own shape: sideways to move it, up to make it taller and narrower, down to make it flatter and wider. Drag one of its tails sideways to pull that tail alone, or up and down to raise or lower it there while the middle flattens or sharpens. Pinch with one finger above the other to do the same. Pinch to narrow it or spread to widen it. The left and right arrows move it; up and down do the same as dragging.' : ' The arrow keys move the price asked.'}</desc>
         <defs><pattern id={dots} width="7" height="7" patternUnits="userSpaceOnUse">
           <circle cx="2" cy="2" r="1.7" className="dot-a" /><circle cx="5.5" cy="5" r="1.5" className="dot-b" /><circle cx="5" cy="1.5" r=".9" className="dot-c" />
         </pattern></defs>

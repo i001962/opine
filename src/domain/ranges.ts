@@ -100,6 +100,41 @@ export function lean(fit: Coefficients, side: 'left' | 'right', times: number): 
   try { return validateCoefficients(next) } catch { return null }
 }
 
+/** The chance of ending within 1% of a price: how high the curve stands there. */
+export function shareNear(fit: Coefficients, price: number): number {
+  const curve = priceCurve(fit)
+  return curve.cdf(price * 1.01) - curve.cdf(price * .99)
+}
+
+/** How tall a curve stands at its median: the reciprocal of this is its density there, on the log-price axis. */
+export const middleSlope = (fit: Coefficients) => 4 * fit[1] + fit[3]
+
+/**
+ * A curve whose middle stands `times` as tall while its median and the prices that 10% and 90% of outcomes fall
+ * below stay where they are: pointier with longer far tails, or flatter with fuller shoulders. This is the metalog's
+ * fourth term, with enough of the second to hold those two prices. A change too large to be a valid curve goes as far
+ * as it validly can, so a gesture slows to a stop instead of doing nothing.
+ */
+export function peak(fit: Coefficients, times: number): Coefficients {
+  const hold = .4 / Math.log(9)
+  const at = (by: number) => {
+    const more = middleSlope(fit) * (1 / by - 1) / (1 - 4 * hold)
+    const next = fit.map((value, index) => index === 1 ? value - hold * more : index === 3 ? value + more : value)
+    // ponytail: a leaning curve flattened right up to the validator's edge grows a cliff on one side, so flattening
+    // stops at twice that margin. A measure of the shape itself (one hump, no cliff) would be the real rule.
+    if (more > 0 && next[1] < 1.5 * Math.abs(next[2])) return null
+    try { return validateCoefficients(next) } catch { return null }
+  }
+  // ponytail: the validator is a sufficient test, so some honest shapes are out of reach; an exact one widens this.
+  let best = fit, near = 1, far = times
+  for (let step = 0; step < 14; step++) {
+    const next = at(far)
+    if (next) { best = next; if (far === times) break; near = far; far = Math.sqrt(far * times) } else far = Math.sqrt(near * far)
+    if (next && far === near) break
+  }
+  return best
+}
+
 /** The coefficients behind `curveFromShares`. */
 export function fitShares(ranges: readonly RangeBin[], shares: readonly number[]): Coefficients | null {
   const total = shares.reduce((sum, share) => sum + share, 0)
