@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { impliedDistribution, normalCdf, type OptionQuote } from '@/domain/implied'
-import { CURVE_TOLERANCE, curveFromShares, fitShares, priceCurve, rangeEdges, reshape, shareAtOrAbove } from '@/domain/ranges'
+import { CURVE_TOLERANCE, curveFromShares, fitShares, movedShareAtOrAbove, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
 import { parseChain, parseExpiries } from '@/lib/derive-wire'
 
 const flat = (strikes: number[], iv: number): OptionQuote[] => strikes.map(strike => ({ strike, type: 'C', bidIv: iv - .01, askIv: iv + .01, markIv: iv }))
@@ -118,6 +118,16 @@ describe('a live Derive chain (ETH, 25 Dec 2026, read 2026-12-04)', () => {
     expect(prices.every((price, index) => index === 0 || after.cdf(price) >= after.cdf(prices[index - 1]))).toBe(true)
     expect(after.cdf(1)).toBeLessThan(.001)
     expect(after.cdf(1e6)).toBeGreaterThan(.999)
+  })
+
+  it('answers for a moved shape as one distribution, equal to the market when untouched', () => {
+    const fit = fitShares(result.ranges, result.shares)!, market = priceCurve(fit)
+    const prices = [600, 1000, 1300, 1550, 1600, 1900, 2400]
+    for (const price of prices) expect(movedShareAtOrAbove(result.ranges, result.shares, market, market, price)).toBeCloseTo(smoothShareAtOrAbove(result.ranges, result.shares, market.cdf, price), 6)
+    // Codex's case: a shape narrowed hard once gave more chance above $1,300 than above $1,000.
+    const narrow = priceCurve(reshape(fit, 1, Math.exp(-2)))
+    const answers = prices.map(price => movedShareAtOrAbove(result.ranges, result.shares, market, narrow, price))
+    expect(answers.every((answer, index) => answer >= 0 && answer <= 1 && (index === 0 || answer <= answers[index - 1]))).toBe(true)
   })
 
   it('fits a market curve that stays close to the bars', () => {

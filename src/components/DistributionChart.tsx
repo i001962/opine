@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Coefficients } from '@/domain/distribution'
-import { binForOutcome, fitShares, formatPrice, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove, type RangeBin } from '@/domain/ranges'
+import { binForOutcome, fitShares, formatPrice, movedShareAtOrAbove, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove, type RangeBin } from '@/domain/ranges'
 
 const LEFT = 8, RIGHT = 8, TOP = 24, BOTTOM = 51
 /** The plot runs past the outermost strikes to where the curve leaves this much chance, at most this share of the strike span. */
@@ -70,12 +70,12 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
       const lower = low + (high - low) * index / 300, upper = low + (high - low) * (index + 1) / 300
       return { lower, upper, density: (curve.cdf(upper) - curve.cdf(lower)) / (upper - lower) }
     })
-    // The user's numbers are the market's own, moved by the difference between the two curves: an untouched shape
-    // agrees with the market exactly, though the market curve only approximates the bars.
-    const below = (price: number) => curve.cdf(price) - (market?.cdf(price) ?? curve.cdf(price))
+    // Without a market curve there is nothing to compare against, so the user's numbers are withheld, not guessed.
+    if (!market) return { line }
+    const above = (price: number | null, open: number) => price === null ? open : movedShareAtOrAbove(ranges, shares, market, curve, price)
     // The range where the user and the market differ most, to read the disagreement back.
-    const gaps = ranges.map((range, index) => ({ range, market: shares[index], mine: Math.min(1, Math.max(0, shares[index] + below(range.upper ?? Infinity) - below(range.lower ?? 0))) }))
-    return { below, line, widest: gaps.reduce((best, gap) => Math.abs(gap.mine - gap.market) > Math.abs(best.mine - best.market) ? gap : best) }
+    const gaps = ranges.map((range, index) => ({ range, market: shares[index], mine: above(range.lower, 1) - above(range.upper, 0) }))
+    return { line, above, widest: gaps.reduce((best, gap) => Math.abs(gap.mine - gap.market) > Math.abs(best.mine - best.market) ? gap : best) }
   }, [mine, market, ranges, shares, low, high])
   // The band's reach on each bar that has both edges: the lowest and highest density the two shapes and the estimate give it.
   const bands = band ? bars.flatMap(bar => {
@@ -125,7 +125,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
       <p className="chart-ask" aria-live="polite">
         <strong>{percent(answer)}</strong>
         <span>chance it ends <button type="button" onClick={() => setBelow(!below)}>{below ? 'below' : 'at or above'}</button> {formatPrice(edge)}</span>
-        {own && <span className="chart-ask-mine">You say <b>{percent(Math.min(1, Math.max(0, answer + (below ? 1 : -1) * own.below(edge))))}</b></span>}
+        {own?.above && <span className="chart-ask-mine">You say <b>{percent(below ? 1 - own.above(edge, 1) : own.above(edge, 1))}</b></span>}
       </p>
       <svg ref={element} className="chart" data-editing={mine ? 'true' : undefined} viewBox={`0 0 ${width} ${HEIGHT}`} role="img" aria-label="Probability distribution of the price at expiry" tabIndex={0} aria-describedby={descriptionId}
         onPointerLeave={event => { if (event.pointerType === 'mouse') setCallout(false) }}
@@ -208,11 +208,11 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
       {ranges.filter(range => (range.lower === null || range.upper === null) && !bars.some(bar => bar.range === range))
         .map(range => <span key={range.tierId}>{describe(range)}</span>)}
     </div>
-    {onMine && fit && <div className="chart-tools">
+    {onMine && (fit || mine) && <div className="chart-tools">
       {mine
         ? <><button type="button" onClick={() => onMine(null)}>Remove your shape</button><span className="hint">Drag to move it. Drag up to widen, down to narrow.</span></>
         : <button type="button" onClick={() => onMine(fit)}>Draw your shape</button>}
-      {own && Math.abs(own.widest.mine - own.widest.market) >= .005 && <span aria-live="polite">Biggest difference: {own.widest.range.label}. Market {percent(own.widest.market)}, you {percent(own.widest.mine)}.</span>}
+      {own?.widest && Math.abs(own.widest.mine - own.widest.market) >= .005 && <span aria-live="polite">Biggest difference: {own.widest.range.label}. Market {percent(own.widest.market)}, you {percent(own.widest.mine)}.</span>}
     </div>}
     <div className="distribution-selection" role="status" aria-label="Selected range">{selected ? describe(selected.range) : ''}</div>
   </>

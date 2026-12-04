@@ -65,9 +65,9 @@ No orders, no account, nothing signed. This puts on the chart the two things bot
 
 ## Plan
 
-- [ ] `implied.ts`: median distance to bid and ask, and a vol shift
-- [ ] `ranges.ts`: price curve from coefficients, shared by the market fit and the user's curve
-- [ ] Chart: stepped band on the bars, user's curve, drag and keys, "you say" in the answer line
-- [ ] `Market.tsx`: hold the user's curve, add and reset controls, band in the facts line
-- [ ] Tests, `npm run check`, browser pass
-- [ ] Codex review of the diff, fixes applied
+- [x] `implied.ts`: median distance to bid and ask, and a vol shift
+- [x] `ranges.ts`: price curve from coefficients, shared by the market fit and the user's curve
+- [x] Chart: stepped band on the bars, user's curve, drag and keys, "you say" in the answer line
+- [x] `Market.tsx`: hold the user's curve, add and reset controls, band in the facts line
+- [x] Tests, `npm run check`, browser pass
+- [x] Codex review of the diff, fixes applied (verdict 'fix before accepting'; both findings taken: the user's numbers are now one monotone map of the market's distribution, and a lost market fit withholds the comparison and keeps Remove)

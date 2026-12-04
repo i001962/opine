@@ -79,6 +79,16 @@ export function reshape(fit: Coefficients, times: number, spread: number): Coeff
   return fit.map((value, index) => index === 0 ? value + Math.log(times) : value * spread) as unknown as Coefficients
 }
 
+/**
+ * The user's share at or above a price: the market's own answer at the price the user's curve puts at the same point of
+ * the market curve. One monotone map of the market's distribution, so the answers always form a distribution, and an
+ * untouched shape agrees with the market exactly even though the market curve only approximates the bars.
+ */
+export function movedShareAtOrAbove(ranges: readonly RangeBin[], shares: readonly number[], market: PriceCurve, mine: PriceCurve, price: number): number {
+  const p = Math.min(1 - 1e-9, Math.max(1e-9, mine.cdf(price)))
+  return smoothShareAtOrAbove(ranges, shares, market.cdf, market.quantile(p))
+}
+
 /** The coefficients behind `curveFromShares`. */
 export function fitShares(ranges: readonly RangeBin[], shares: readonly number[]): Coefficients | null {
   const total = shares.reduce((sum, share) => sum + share, 0)

@@ -68,6 +68,14 @@ Observations that shape the engine:
 - Belief is a centre plus a band: the centre is the mark held inside bid and ask, and the band shows how loosely the book's bids and asks pin it.
 - To start, Rest only buys options, so the worst case is the premium however fills land. A narrower-than-market view needs selling and can only be taken. Later the engine can take the protective legs first and rest the remainder.
 
+### Step 2a, built 2026-12-04: the band and the user's shape (no orders)
+
+- **Where marks come from.** Derive's docs (`docs.derive.xyz/oracles.md`) say each expiry's vols come from an SVI curve whose parameters are supplied by a Block Scholes data feed. No page read says orders on Derive's book feed that curve, and none says they do not. So the centre is an outside model's view, held inside Derive's own bids and asks; the band is the part Derive's book decides.
+- **The band.** `impliedDistribution` reports `slack`: the median distance from the vol used to the best bid and to the best ask, over strikes quoted on both sides. Re-running it with every vol moved down by one and up by the other gives the narrowest and widest shapes. Each bar is shaded between them. It is a summary: bids and asks strike by strike are too ragged to difference.
+- **The user's shape.** Metalog coefficients of log price, starting as the market curve. Dragging sideways multiplies every price, dragging up or down scales the spread (`reshape` in `ranges.ts`); Shift with left or right, and up or down, do the same from the keyboard. `Market` holds it for the engine to read.
+- **The user's numbers** are the market's own answers read at the price the user's curve maps to on the market curve (`movedShareAtOrAbove`): one monotone map, so they always form a distribution and an untouched shape agrees with the market exactly. If the market curve cannot be fitted, the comparison is withheld. The page reads back the range where they differ most.
+- Not yet: the amount, the Take and Rest comparison, the resulting shape, any order.
+
 ### Execution paths (from Derive's published API spec, not exercised with an account)
 
 - **Book orders** (`private/order`): one instrument each, so the legs of a position fill independently. They consume or add public quotes, so they move the displayed shape.
