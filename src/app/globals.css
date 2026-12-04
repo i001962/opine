@@ -95,12 +95,15 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .distribution-reset:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .chart-tools .hint { margin: 0; }
 /* Wide screens: the chart on the left, the trade in a column on its right. Narrow ones: one under the other. */
+/* Narrow: a row of the paper's own dots, printed darker, sets the trade apart from the chart above it. */
+.chart-side { position: relative; margin-top: 22px; padding-top: 28px; }
+.chart-side::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 7px;
+  background: radial-gradient(circle, #b9773fcc 1.3px, transparent 1.8px) 0 0 / 7px 7px; }
 @media (min-width: 1000px) {
   .chart-layout[data-side] { display: grid; grid-template-columns: minmax(0, 1fr) clamp(368px, 34%, 468px); gap: 28px; align-items: start; }
-  /* The two are divided by a column of the paper's own dots, printed darker, as tall as the taller of them. */
-  .chart-layout[data-side] .chart-side { position: relative; align-self: stretch; padding-left: 28px; }
-  .chart-layout[data-side] .chart-side::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
-    background: radial-gradient(circle, #b9773fcc 1.3px, transparent 1.8px) 0 0 / 7px 7px; }
+  /* Wide: the same dots run down between the two, as tall as the taller of them. */
+  .chart-layout[data-side] .chart-side { align-self: stretch; margin-top: 0; padding: 0 0 0 28px; }
+  .chart-layout[data-side] .chart-side::before { right: auto; bottom: 0; width: 7px; height: auto; }
   .chart-layout[data-side] .trade { margin-top: 0; }
   .chart-layout[data-side] .trade-view { max-width: none; }
 }
@@ -126,6 +129,8 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .trade-mode .pick > button { padding-right: 1em; background-size: .62em; background-position: right .1em top 58%; }
 .trade-mode .pick-menu { min-width: 140px; font-weight: 400; }
 .trade-row > button { font: inherit; font-weight: 600; color: var(--surface); background: var(--cta); border: 1px solid var(--cta); padding: 11px 24px; cursor: pointer; }
+/* On a phone the button to press spans the screen. */
+@media (max-width: 640px) { .trade-row > button { width: 100%; } }
 .trade-row > button:hover { background: var(--ink); border-color: var(--ink); }
 .trade-row > button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 .trade-refused { margin: 14px 0 0; font-size: 15px; }
@@ -145,8 +150,9 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .trade-where { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 .trade-where b { color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
 .trade-chart { width: 100%; height: auto; display: block; }
-/* The drawing is in the big chart's units and shown at about half its width, so its type and lines are set to match. */
-.trade-chart text { font-size: 21px; fill: var(--muted); }
+/* The drawing is in the big chart's units. Beside the chart it is shown at about half scale, so its type is doubled there. */
+.trade-chart text { font-size: 12px; fill: var(--muted); }
+@media (min-width: 1000px) { .chart-layout[data-side] .trade-chart text { font-size: 21px; } }
 .trade-chart line, .trade-chart polyline { vector-effect: non-scaling-stroke; }
 .trade-chart pattern.win { fill: var(--win); fill-opacity: .55; } .trade-chart pattern.lose { fill: var(--lose); fill-opacity: .5; }
 .trade-zero { stroke: #b98a5a; } .trade-now { stroke: var(--accent); stroke-width: 1.5; }
