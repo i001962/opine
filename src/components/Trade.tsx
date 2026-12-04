@@ -38,14 +38,13 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
   high: number
   now?: number
 }) {
-  const title = useId(), clip = `pnl${useId().replace(/\W/g, '')}`
+  const clip = `pnl${useId().replace(/\W/g, '')}`
   const [pressed, setPressed] = useState(false)
   const ready = 'legs' in prepared ? prepared : null
   // A Take is sent with this ceiling on its total cost: the quote plus the allowed slip. The loss cannot pass it.
   const limit = ready ? ready.cost * (1 + SLIPPAGE) : 0
   const slip = mode === 'take' ? limit - (ready?.cost ?? 0) : 0
-  return <section className="trade" aria-labelledby={title}>
-    <h2 id={title}>Make your move</h2>
+  return <section className="trade" aria-label="Your trade">
     <div className="trade-row trade-setup">
       <span className="trade-mode"><Pick label="How to trade" value={mode} onPick={next => { setPressed(false); onMode(next as 'take' | 'rest') }}
         options={[{ value: 'take', text: 'Take' }, { value: 'rest', text: 'Rest' }]} /></span>

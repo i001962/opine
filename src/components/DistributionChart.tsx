@@ -318,7 +318,8 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
     {children}
     </div>
     {onMine && (fit || mine) && <div className="chart-side">
-      {shape && !mine && <span className="hint"><span className="touch-only">Hold and drag</span><span className="mouse-only">Drag</span> the chart to draw your own shape.</span>}
+      <h2>Make your move</h2>
+      <p className="hint"><span className="touch-only">Hold and drag</span><span className="mouse-only">Drag</span> on the chart</p>
       {mine && trade && <Trade prepared={trade.prepared} live={live} onRequote={() => setAsked(asked + 1)} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
       tick={specs?.tick ?? .01} x={x} width={width} left={LEFT} right={RIGHT} low={low} high={high} now={now} />}
     </div>}

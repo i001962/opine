@@ -109,7 +109,8 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 /* It reads as a sentence, "Take $100 now": the first word is a menu and the amount is a field, a word space apart. */
 .trade-setup { align-items: baseline; gap: 10px .45em; font-size: 18px; }
 .trade-setup .hint { font-size: 14px; }
-.trade h2 { font: 600 24px/1.2 var(--serif); letter-spacing: -.01em; margin: 0 0 14px; }
+.chart-side h2 { font: 600 24px/1.2 var(--serif); letter-spacing: -.01em; margin: 0 0 2px; }
+.chart-side > .hint { margin: 0 0 16px; }
 /* The stake is a plain field on the page: no box, no fill, one firm line under it. */
 .trade-amount input::-webkit-inner-spin-button, .trade-amount input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .trade-amount { display: inline-flex; align-items: center; gap: 1px; font-weight: 650; padding: 0 2px; background: none; border-bottom: 2px solid var(--ink); font-variant-numeric: tabular-nums; }
