@@ -50,7 +50,7 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
           <input type="radio" name={group} checked={mode === value} onChange={() => { setPressed(false); onMode(value) }} />{text}
         </label>)}
       </span>
-      <label>Back it with <span className="trade-amount">$<input type="number" inputMode="decimal" min="1" step="1" value={amount} onChange={event => { setPressed(false); onAmount(event.target.value) }} /></span></label>
+      <label>Order amount <span className="trade-amount">$<input type="number" inputMode="decimal" min="1" step="1" value={amount} onChange={event => { setPressed(false); onAmount(event.target.value) }} /></span></label>
       <span className="hint">{mode === 'take' ? 'Fills at the book\'s prices when you press, within your limit.' : 'Posts your own prices. You pay only if someone sells to you.'}</span>
     </div>
     {!ready && <p className="trade-refused" role="status">{REFUSALS[(prepared as Refusal).refused]} <button type="button" className="quiet" onClick={onRequote}>Try again</button></p>}
