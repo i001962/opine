@@ -37,12 +37,27 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
   const HOLD_MS = 180
   const [held, setHeld] = useState(false)
   const release = () => { clearTimeout(drag.current?.timer); drag.current = null; setHeld(false) }
+  // Two fingers pinch the curve narrower or spread it wider, by how far apart they are against where they started.
+  const fingers = useRef(new Map<number, { x: number; y: number }>())
+  const pinch = useRef<{ apart: number; from: Coefficients } | null>(null)
+  const apart = () => { const [a, b] = [...fingers.current.values()]; return a && b ? Math.max(24, Math.hypot(a.x - b.x, a.y - b.y)) : 0 }
+  const lift = (event: { pointerId: number }) => { fingers.current.delete(event.pointerId); pinch.current = null; release() }
+  // What the wheel listener below reshapes: it is attached once, so it reads the latest shape from here.
+  const reshaping = useRef<{ shape: Coefficients | null; onMine?: (mine: Coefficients | null) => void }>({ shape: null })
   useEffect(() => {
     const chart = element.current
     // Once the hold has registered, the page must not scroll under the finger. React's own touch listeners cannot stop it.
-    const stay = (event: TouchEvent) => { if (drag.current?.armed && event.cancelable) event.preventDefault() }
+    const stay = (event: TouchEvent) => { if ((drag.current?.armed || pinch.current) && event.cancelable) event.preventDefault() }
+    // A trackpad pinch arrives as a wheel event with the control key set. Without this the browser zooms the page.
+    const squeeze = (event: WheelEvent) => {
+      const { shape, onMine } = reshaping.current
+      if (!event.ctrlKey || !shape || !onMine) return
+      event.preventDefault()
+      onMine(reshape(shape, 1, Math.exp(Math.max(-.5, Math.min(.5, -event.deltaY * .01)))))
+    }
     chart?.addEventListener('touchmove', stay, { passive: false })
-    return () => chart?.removeEventListener('touchmove', stay)
+    chart?.addEventListener('wheel', squeeze, { passive: false })
+    return () => { chart?.removeEventListener('touchmove', stay); chart?.removeEventListener('wheel', squeeze) }
   }, [])
   const element = useRef<SVGSVGElement>(null)
   const descriptionId = useId()
@@ -136,6 +151,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
   const live = trade && 'legs' in trade.prepared && mode === 'take' && book && specs && now ? costNow(trade.prepared.legs, book, specs, now) : undefined
   // The user's shape starts as the market's: the first drag or arrow key makes it theirs, with nothing to switch on.
   const shape = onMine ? mine ?? fit : null
+  useEffect(() => { reshaping.current = { shape, onMine } })
   // The user's curve may stand up to twice as tall as the market before it runs off the top.
   const peak = Math.max(marketPeak, ...bands.map(item => item.highest), Math.min(marketPeak * 2, ...(own ? [Math.max(...own.line.map(bucket => bucket.density))] : [0])))
   const span = high - low
@@ -183,6 +199,10 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
       <svg ref={element} className="chart" data-editing={shape ? 'true' : undefined} data-held={held ? 'true' : undefined} viewBox={`0 0 ${width} ${HEIGHT}`} role="img" aria-label="Probability distribution of the price at expiry" tabIndex={0} aria-describedby={descriptionId}
         onPointerLeave={event => { if (event.pointerType === 'mouse') setCallout(false) }}
         onPointerDown={event => {
+          if (event.pointerType === 'touch') {
+            fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+            if (fingers.current.size === 2 && shape) { release(); pinch.current = { apart: apart(), from: shape }; return }
+          }
           selectAt(event.clientX)
           if (!shape || event.button !== 0) return
           const touch = event.pointerType === 'touch'
@@ -192,6 +212,8 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
           event.currentTarget.setPointerCapture(event.pointerId)
         }}
         onPointerMove={event => {
+          if (fingers.current.has(event.pointerId)) fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+          if (pinch.current) { onMine?.(reshape(pinch.current.from, 1, Math.max(.14, Math.min(7.4, apart() / pinch.current.apart)))); return }
           const start = drag.current
           if (!start) return selectAt(event.clientX)
           // A finger that moves before the hold registers is scrolling or pointing, not shaping.
@@ -204,7 +226,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
           const moved = (event.clientX - start.x) / start.width * width / plotWidth * span
           onMine?.(reshape(start.from, Math.max(.05, 1 + moved / start.median), Math.exp(Math.max(-2, Math.min(2, (event.clientY - start.y) / 140)))))
         }}
-        onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
+        onPointerUp={lift} onPointerCancel={lift} onLostPointerCapture={lift}
         onKeyDown={event => {
           // Metalog's keys while a shape is drawn: arrows move it, Shift or up and down change its spread.
           if (shape && onMine && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
@@ -218,7 +240,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine, boo
           const step = event.key === 'ArrowLeft' ? -1 : 1
           setEdgeAt(curve ? ask(edge + span * .015 * step) : edges[Math.min(edges.length - 1, Math.max(0, edges.indexOf(edge) + step))])
         }}>
-        <desc id={descriptionId}>Bars show the chance of each price range divided by its width; the line is a smooth curve through them. The dashed bars at either end are the tails beyond the listed strikes. Point at a price to ask the chance of ending at or above it.{shape ? ' Drag to draw your own shape: sideways to move it, up to make it taller and narrower, down to make it flatter and wider. The left and right arrows move it; up and down do the same as dragging.' : ' The arrow keys move the price asked.'}</desc>
+        <desc id={descriptionId}>Bars show the chance of each price range divided by its width; the line is a smooth curve through them. The dashed bars at either end are the tails beyond the listed strikes. Point at a price to ask the chance of ending at or above it.{shape ? ' Drag to draw your own shape: sideways to move it, up to make it taller and narrower, down to make it flatter and wider. Pinch to narrow it or spread to widen it. The left and right arrows move it; up and down do the same as dragging.' : ' The arrow keys move the price asked.'}</desc>
         <defs><pattern id={dots} width="7" height="7" patternUnits="userSpaceOnUse">
           <circle cx="2" cy="2" r="1.7" className="dot-a" /><circle cx="5.5" cy="5" r="1.5" className="dot-b" /><circle cx="5" cy="1.5" r=".9" className="dot-c" />
         </pattern></defs>
