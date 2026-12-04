@@ -51,15 +51,19 @@ export function shareAtOrAbove(ranges: readonly RangeBin[], shares: readonly num
 export type PriceCurve = { cdf: (price: number) => number; quantile: (p: number) => number }
 
 /**
- * The largest gap allowed between the curve and the book's cumulative share at any range edge. The curve smooths
- * strike-by-strike noise of 3 to 4 points on far-dated books; answers at an edge always come from the shares.
+ * How far the curve may sit from the book's cumulative share at any range edge. Within CURVE_TOLERANCE it follows the
+ * bars closely (strike-by-strike noise is 3 to 4 points on far-dated books). Up to LOOSEST_CURVE it is an
+ * approximation: good enough to draw on, since the bars stay the record and answers at an edge come from the shares.
+ * Past that the bars have no shape a curve can stand for. Measured live on 2026-12-04 over 64 markets: 58 within 0.05,
+ * five between 0.05 and 0.08, one (a broken book) at 0.26.
  */
 export const CURVE_TOLERANCE = 0.05
+export const LOOSEST_CURVE = 0.12
 
 /**
  * A smooth curve through the cumulative share at each range edge. The metalog is fitted to the logarithm of price, so
- * the curve has no chance below zero and a long right tail, as prices do. Null when no curve stays within tolerance:
- * a curve that contradicts the bars is not shown.
+ * the curve has no chance below zero and a long right tail, as prices do. Null when no curve comes within
+ * LOOSEST_CURVE of the bars.
  */
 export function curveFromShares(ranges: readonly RangeBin[], shares: readonly number[]): PriceCurve | null {
   const fit = fitShares(ranges, shares)
@@ -150,9 +154,13 @@ export function fitShares(ranges: readonly RangeBin[], shares: readonly number[]
   // Weight each edge by the bars beside it, so the busy middle is matched and the empty tails cannot pull it flat.
   const slope = (index: number) => index < 0 || index >= edges.length - 1 ? 0 : (p[index + 1] - p[index]) / (logs[index + 1] - logs[index])
   const fit = fitMetalog(logs.map((value, index) => ({ p: p[index], value, weight: (slope(index - 1) + slope(index)) / 2 })))
-  if (!fit) return null
-  const curve = priceCurve(fit)
-  return edges.some((edge, index) => Math.abs(curve.cdf(edge) - p[index]) > CURVE_TOLERANCE) ? null : fit
+  return fit && curveGap(ranges, shares, fit) <= LOOSEST_CURVE ? fit : null
+}
+
+/** The largest gap between a curve and the book's cumulative share at any range edge. */
+export function curveGap(ranges: readonly RangeBin[], shares: readonly number[], fit: Coefficients): number {
+  const total = shares.reduce((sum, share) => sum + share, 0), curve = priceCurve(fit)
+  return Math.max(...rangeEdges(ranges).map(edge => Math.abs(curve.cdf(edge) - (1 - shareAtOrAbove(ranges, shares, edge) / total))))
 }
 
 /** Share at or above any value: exact at range edges, spread within a range by a smooth curve's shape (a CDF). */

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { costNow, decompose, prepare, SLIPPAGE, volAtPrice, type BookOption, type Knot } from '@/domain/orders'
 import { byOrderliness, impliedDistribution, normalCdf, sharesWithBids, type OptionQuote } from '@/domain/implied'
-import { CURVE_TOLERANCE, curveFromShares, fitShares, lean, movedShareAtOrAbove, peak, tilt, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
+import { CURVE_TOLERANCE, curveFromShares, curveGap, fitShares, LOOSEST_CURVE, lean, movedShareAtOrAbove, peak, tilt, priceCurve, rangeEdges, rangesFromBoundaries, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
 import { parseChain, parseExpiries } from '@/lib/derive-wire'
 
 const flat = (strikes: number[], iv: number): OptionQuote[] => strikes.map(strike => ({ strike, type: 'C', bidIv: iv - .01, askIv: iv + .01, markIv: iv }))
@@ -321,5 +321,18 @@ it('orders the better quoted, less repaired book first, then the tighter one', (
   expect(byOrderliness(book(9, 0, .05), book(9, 3, .01))).toBeLessThan(0)
   expect(byOrderliness(book(4, 0, .01), book(8, 0, .05))).toBeGreaterThan(0)
   expect(byOrderliness(book(8, 0, .01), book(8, 0, .05))).toBeLessThan(0)
+})
+
+it('approximates a ragged book with a curve, never further than the loose limit', () => {
+  const ranges = rangesFromBoundaries([80, 90, 95, 100, 105, 110, 120])
+  // A spike beside a dip: no smooth curve is close, but one is near enough to draw on.
+  const ragged = [.06, .1, .12, .3, .08, .18, .1, .06], fit = fitShares(ranges, ragged)
+  expect(fit).not.toBeNull()
+  expect(curveGap(ranges, ragged, fit!)).toBeLessThanOrEqual(LOOSEST_CURVE)
+  // Whatever the bars, a curve is offered only when it is within the loose limit of them.
+  for (const shares of [[.49, .005, 0, 0, 0, 0, .005, .5], [.3, 0, .2, 0, 0, .2, 0, .3], [0, .5, 0, 0, 0, 0, .5, 0], [.02, .02, .9, .02, .01, .01, .01, .01]]) {
+    const offered = fitShares(ranges, shares)
+    if (offered) expect(curveGap(ranges, shares, offered)).toBeLessThanOrEqual(LOOSEST_CURVE)
+  }
 })
 

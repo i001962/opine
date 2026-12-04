@@ -106,4 +106,7 @@ Still open: whose Derive account trades (the user's own wallet with a session ke
 - No date is listed for every asset (the widest cover 15 of 18), so the default is the date most assets share at least a week out, and assets without options that day are named under the grid with links to their own pages.
 - The cover is read once on the server and holds no sockets. A cold load is about 35 Derive reads against a limit of 25 per 5 s, so `derive.ts` keeps every read to 20 per 5 s and the later ones wait. The title and tagline show at once; the cards stream in.
 - The small charts draw from `plotOf` in `ranges.ts`, the same geometry as the big chart.
+- Approximate curves (jango, 2026-12-04: "are you sure we can't approximate a shape?"). The curve used to be withheld when it sat more than 0.05 from the bars at any edge, which left ragged but readable books (XRP 11 Dec, ZEC, LIT) with nothing to draw on, and flipped on and off with live ticks. It is now offered up to 0.12 (`LOOSEST_CURVE`); the bars stay the record. Measured that day over 64 markets: 58 within 0.05, five between 0.05 and 0.08, one broken book at 0.26, which is still refused.
+- The cover leads with ETH then BTC, then the most orderly books (`byOrderliness`). Markets no curve fits, or with no options that day, are named under the grid.
+- Loading: ghosts of the page's own layout with a sheen (`Ghosts.tsx`) stand in under each Suspense boundary, and content fades in over them. The trade form shows before a shape is drawn, with nothing to send.
 

@@ -7,6 +7,7 @@ import { MiniChart } from './MiniChart'
 import { Pick } from './Pick'
 
 const WEEK = 7 * 24 * 60 * 60
+const LEAD = ['ETH', 'BTC']
 const message = (error: unknown) => error instanceof Error ? error.message : 'Derive could not be read.'
 
 async function load(wanted?: string) {
@@ -32,8 +33,10 @@ async function load(wanted?: string) {
       return { asset, error: message(error) }
     }
   }))
-  // Only books a smooth curve fits are shown, because only those can be drawn on. The most orderly lead.
-  const shown = cards.flatMap(card => card.implied && card.smooth ? [{ ...card, implied: card.implied }] : []).sort((a, b) => byOrderliness(a.implied, b.implied))
+  // Only books a curve fits are shown, because only those can be drawn on. ETH and BTC lead, then the most orderly.
+  const lead = (asset: string) => (LEAD.indexOf(asset) + 1) || LEAD.length + 1
+  const shown = cards.flatMap(card => card.implied && card.smooth ? [{ ...card, implied: card.implied }] : [])
+    .sort((a, b) => lead(a.asset) - lead(b.asset) || byOrderliness(a.implied, b.implied))
   return { choices, expiry, cards: shown, absent: listed.map(item => item.asset).filter(asset => !shown.some(card => card.asset === asset)) }
 }
 
