@@ -110,6 +110,32 @@ export function decompose(knots: readonly Knot[], closed: boolean): { strike: nu
 }
 
 const intrinsic = (type: 'C' | 'P', strike: number, price: number) => Math.max(0, type === 'C' ? price - strike : strike - price)
+const signed = (leg: Leg) => (leg.side === 'buy' ? 1 : -1) * leg.amount
+
+/**
+ * How a set of options (amounts signed: bought positive, sold negative) ends at expiry after `cost`: the profit at any
+ * price, the worst and best of it, and where it is in profit. Null if it is left short past the last strike.
+ */
+function outcome(held: readonly { option: BookOption; amount: number }[], cost: number): Pick<Prepared, 'pnl' | 'regions' | 'maxLoss' | 'maxProfit'> | null {
+  const pnl = (price: number) => held.reduce((sum, leg) => sum + leg.amount * intrinsic(leg.option.type, leg.option.strike, price), 0) - cost
+  const strikes = [...new Set(held.map(leg => leg.option.strike))].sort((a, b) => a - b)
+  const last = strikes[strikes.length - 1] ?? 0
+  // Past the last strike the line keeps the slope of the calls held. Rounding leaves it at zero or rising, never falling.
+  const slope = held.reduce((sum, leg) => sum + (leg.option.type === 'C' ? leg.amount : 0), 0)
+  if (slope < -1e-9) return null
+  const rising = slope > 1e-9
+  // The payoff is straight between these prices, so its extremes and break-evens lie on them or between them. The far
+  // one sits past any break-even on the rising end.
+  const marks = [0, ...strikes, rising ? Math.max(last * 2, last + 2 * Math.max(0, -pnl(last)) / slope) : last * 2]
+  const regions: Prepared['regions'] = []
+  marks.forEach((at, index) => {
+    const here = pnl(at), before = index ? pnl(marks[index - 1]) : here
+    const crossing = index && (here > 0) !== (before > 0) ? marks[index - 1] + (0 - before) / (here - before) * (at - marks[index - 1]) : null
+    if (here > 0 && !(before > 0 && index)) regions.push({ from: index ? crossing : null, to: null })
+    else if (!(here > 0) && before > 0 && index) regions[regions.length - 1].to = crossing
+  })
+  return { pnl, regions, maxLoss: -Math.min(...marks.map(pnl)), maxProfit: rising ? Infinity : Math.max(...marks.map(pnl)) }
+}
 
 /** What an option is worth at expiry on average under a distribution of the price. */
 export function expectedPayoff(curve: PriceCurve, type: 'C' | 'P', strike: number): number {
@@ -237,32 +263,14 @@ export function prepare({ knots, book, specs, spot, amount, mode, limit }: {
       return { option: leg.option, side, amount: size, price: leg.price, fee: specs.baseFee + size * perContract(leg.price),
         thin: take && size > (side === 'buy' ? leg.option.askSize : leg.option.bidSize) }
     })
-    const signed = (leg: Leg) => (leg.side === 'buy' ? 1 : -1) * leg.amount
     const premium = legs.reduce((sum, leg) => sum + signed(leg) * leg.price, 0)
     const fees = legs.reduce((sum, leg) => sum + leg.fee, 0)
     const cost = premium + fees
-    const pnl = (price: number) => legs.reduce((sum, leg) => sum + signed(leg) * intrinsic(leg.option.type, leg.option.strike, price), 0) - cost
-    const strikes = [...new Set(legs.map(leg => leg.option.strike))].sort((a, b) => a - b)
-    const last = strikes[strikes.length - 1]
-    // Past the last strike the line keeps the slope of the calls held. Rounding leaves it at zero or rising, never falling.
-    const slope = legs.reduce((sum, leg) => sum + (leg.option.type === 'C' ? signed(leg) : 0), 0)
-    if (slope < -1e-9) return { refused: 'unpriced' }
-    const rising = slope > 1e-9
-    // The payoff is straight between these prices, so its extremes and break-evens lie on them or between them. The far
-    // one sits past any break-even on the rising end.
-    const marks = [0, ...strikes, rising ? Math.max(last * 2, last + 2 * Math.max(0, -pnl(last)) / slope) : last * 2]
-    const maxLoss = -Math.min(...marks.map(pnl))
+    const end = outcome(legs.map(leg => ({ option: leg.option, amount: signed(leg) })), cost)
+    if (!end) return { refused: 'unpriced' }
     // The worst case of the orders as rounded, not their cost alone, is held to the amount.
-    if (maxLoss > amount + 1e-9) { budget *= .99; continue }
-
-    const regions: Prepared['regions'] = []
-    marks.forEach((at, index) => {
-      const here = pnl(at), before = index ? pnl(marks[index - 1]) : here
-      const crossing = index && (here > 0) !== (before > 0) ? marks[index - 1] + (0 - before) / (here - before) * (at - marks[index - 1]) : null
-      if (here > 0 && !(before > 0 && index)) regions.push({ from: index ? crossing : null, to: null })
-      else if (!(here > 0) && before > 0 && index) regions[regions.length - 1].to = crossing
-    })
-    return { legs, premium, fees, cost, pnl, regions, maxLoss, maxProfit: rising ? Infinity : Math.max(...marks.map(pnl)) }
+    if (end.maxLoss > amount + 1e-9) { budget *= .99; continue }
+    return { legs, premium, fees, cost, ...end }
   }
   return { refused: 'unpriced' }
 }
