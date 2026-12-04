@@ -1,9 +1,9 @@
 import Link from 'next/link'
 import { byOrderliness, impliedDistribution } from '@/domain/implied'
-import { fitShares, formatPrice } from '@/domain/ranges'
+import { fitShares } from '@/domain/ranges'
 import { listAssets, readAsset, readTickers } from '@/lib/derive'
 import { fullDay, parseChain, type Expiry } from '@/lib/derive-wire'
-import { MiniChart } from './MiniChart'
+import { CoverCards } from './CoverCards'
 import { Pick } from './Pick'
 
 const WEEK = 7 * 24 * 60 * 60
@@ -27,8 +27,8 @@ async function load(wanted?: string) {
 
   const cards = await Promise.all(listed.filter(item => item.expiries.some(each => each.date === expiry.date)).map(async ({ asset }) => {
     try {
-      const chain = parseChain(await readTickers(asset, expiry), expiry.at), implied = impliedDistribution(chain)
-      return { asset, implied, smooth: !!fitShares(implied.ranges, implied.shares), spot: chain.spot || undefined }
+      const tickers = await readTickers(asset, expiry), implied = impliedDistribution(parseChain(tickers, expiry.at))
+      return { asset, tickers, implied, smooth: !!fitShares(implied.ranges, implied.shares) }
     } catch (error) {
       return { asset, error: message(error) }
     }
@@ -41,7 +41,7 @@ async function load(wanted?: string) {
 }
 
 
-/** One date, and every asset's odds for it. Read once on the server: the cover holds no sockets. */
+/** One date, and every asset's odds for it. The server reads them and chooses which to show; the cards then follow Derive live. */
 export async function Cover({ wanted }: { wanted?: string }) {
   const { choices, expiry, cards, absent, error } = await load(wanted)
   if (!expiry) return <p className="error" role="alert">{error}</p>
@@ -49,14 +49,7 @@ export async function Cover({ wanted }: { wanted?: string }) {
     <h2 className="cover-date">Where will prices be on{' '}
       <Pick key={expiry.date} label="Date" value={expiry.date} options={choices.map(item => ({ value: item.date, text: fullDay.format(item.at * 1000), href: `/?expiry=${item.date}` }))} />?
     </h2>
-    <ul className="cover-grid">
-      {cards.map(card => <li key={card.asset}>
-        <Link className="cover-card" href={`/?asset=${card.asset}&expiry=${expiry.date}`}>
-          <span className="cover-card-head"><b>{card.asset}</b>{card.spot !== undefined && <span>Now {formatPrice(card.spot)}</span>}</span>
-          <MiniChart id={`mini-${card.asset}`} ranges={card.implied.ranges} shares={card.implied.shares} now={card.spot} />
-        </Link>
-      </li>)}
-    </ul>
+    <CoverCards cards={cards.map(card => ({ asset: card.asset, tickers: card.tickers }))} date={expiry.date} at={expiry.at} />
     {cards.length === 0 && <p className="error" role="alert">No market can be drawn that day.</p>}
     {absent.length > 0 && <p className="cover-absent">Not shown that day:{' '}
       {absent.map((asset, index) => <span key={asset}>{index ? ', ' : ''}<Link href={`/?asset=${asset}`}>{asset}</Link></span>)}

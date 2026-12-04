@@ -38,9 +38,7 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
    links (see Pick in Market.tsx). */
 .pick { position: relative; display: inline-block; white-space: nowrap; }
 .pick > button { font: inherit; letter-spacing: inherit; color: inherit; margin: 0; cursor: pointer; border: 0; border-bottom: 2px dotted var(--muted);
-  /* The chevron's size and inset are in em, so it sits the same distance from the text at every headline size. */
-  padding: 0 .62em 0 0;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%232a2342' stroke-width='1.8'/%3E%3C/svg%3E") no-repeat right .08em top 56% / .44em; }
+  padding: 0; background: none; }
 .pick > button:hover, .pick > button[aria-expanded="true"] { border-bottom-color: var(--accent); }
 .pick > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .pick-menu { position: absolute; top: calc(100% + 8px); left: 0; z-index: 20; margin: 0; padding: 6px; list-style: none; min-width: 180px; max-width: calc(100vw - 32px); max-height: min(60vh, 420px); overflow-y: auto;
@@ -127,8 +125,6 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .trade-amount input { padding: 2px 0; appearance: textfield; -moz-appearance: textfield; font-weight: 650; border: 0; background: none; font: inherit; color: var(--ink); outline: none; }
 /* How to trade is the headline's own dropdown, at this line's size. */
 .trade-mode { font-weight: 650; }
-/* At text size the chevron needs more of the word's height than it does in the headline. */
-.trade-mode .pick > button { padding-right: 1em; background-size: .62em; background-position: right .1em top 58%; }
 .trade-mode .pick-menu { min-width: 140px; font-weight: 400; }
 .trade-row > button { font: inherit; font-weight: 600; color: var(--surface); background: var(--cta); border: 1px solid var(--cta); padding: 11px 24px; cursor: pointer; }
 /* On a phone the button to press spans the screen. */
@@ -239,7 +235,7 @@ body:has(.cover) main { padding-top: 0; }
 @media (max-width: 760px) { .ghost-chart { height: 290px; } }
 .ghost-chart .ghost-bell { display: block; width: 100%; height: 100%; }
 /* The headline's words stand where its dropdowns will, underlined the same way. */
-.ghost-pick { border-bottom: 2px dotted var(--muted); padding-right: .55em; }
+.ghost-pick { border-bottom: 2px dotted var(--muted); }
 .cover-grid > li, .cover-date, .cover-absent, .market, main > h1 { animation: arrive .45s ease both; }
 @media (prefers-reduced-motion: reduce) { .ghost::after { animation: none; } .cover-grid > li, .cover-date, .cover-absent, .market, main > h1 { animation: none; } }
 
