@@ -103,12 +103,15 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .trade-row .hint { margin: 0; }
 /* The stake and how to trade share a line; what that means sits under them. */
 .trade-setup .hint { flex-basis: 100%; }
-.trade-setup { align-items: baseline; }
+/* It reads as a sentence, "Take $100 now": the first word is a menu and the amount is a field, a word space apart. */
+.trade-setup { align-items: baseline; gap: 10px .45em; font-size: 18px; }
+.trade-setup .hint { font-size: 14px; }
 .trade h2 { font: 600 24px/1.2 var(--serif); letter-spacing: -.01em; margin: 0 0 14px; }
 /* The stake is a plain field on the page: no box, no fill, one firm line under it. */
-.trade-amount { display: inline-flex; align-items: center; gap: 4px; padding: 0 2px; background: none; border-bottom: 2px solid var(--ink); font-variant-numeric: tabular-nums; }
+.trade-amount input::-webkit-inner-spin-button, .trade-amount input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.trade-amount { display: inline-flex; align-items: center; gap: 1px; font-weight: 650; padding: 0 2px; background: none; border-bottom: 2px solid var(--ink); font-variant-numeric: tabular-nums; }
 .trade-amount:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-.trade-amount input { width: 7ch; padding: 2px 0; border: 0; background: none; font: inherit; color: var(--ink); outline: none; }
+.trade-amount input { padding: 2px 0; appearance: textfield; -moz-appearance: textfield; font-weight: 650; border: 0; background: none; font: inherit; color: var(--ink); outline: none; }
 /* How to trade is the headline's own dropdown, at this line's size. */
 .trade-mode { font-weight: 650; }
 /* At text size the chevron needs more of the word's height than it does in the headline. */

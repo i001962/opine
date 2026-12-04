@@ -48,8 +48,9 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
     <h2 id={title}>Make your move</h2>
     <div className="trade-row trade-setup">
       <span className="trade-mode"><Pick label="How to trade" value={mode} onPick={next => { setPressed(false); onMode(next as 'take' | 'rest') }}
-        options={[{ value: 'take', text: 'Take now' }, { value: 'rest', text: 'Rest' }]} /></span>
-      <label><span className="trade-amount">$<input aria-label="Amount in dollars" type="number" inputMode="decimal" min="1" step="1" value={amount} onChange={event => { setPressed(false); onAmount(event.target.value) }} /></span></label>
+        options={[{ value: 'take', text: 'Take' }, { value: 'rest', text: 'Rest' }]} /></span>
+      <label><span className="trade-amount">$<input aria-label="Amount in dollars" type="number" inputMode="decimal" min="1" step="1" value={amount} style={{ width: `${Math.max(2, amount.length) + .4}ch` }} onChange={event => { setPressed(false); onAmount(event.target.value) }} /></span></label>
+      <span>{mode === 'take' ? 'now' : 'on the book'}</span>
       <span className="hint">{mode === 'take' ? 'Fills at the book\'s prices when you press, within your limit.' : 'Posts your own prices. You pay only if someone sells to you.'}</span>
     </div>
     {!ready && <p className="trade-refused" role="status">{REFUSALS[(prepared as Refusal).refused]} <button type="button" className="quiet" onClick={onRequote}>Try again</button></p>}
