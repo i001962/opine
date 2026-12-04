@@ -133,7 +133,10 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .trade-row > button { font: inherit; font-weight: 600; color: var(--surface); background: var(--cta); border: 1px solid var(--cta); padding: 11px 24px; cursor: pointer; }
 /* On a phone the button to press spans the screen. */
 @media (max-width: 640px) { .trade-row > button { width: 100%; } }
-.trade-row > button:hover { background: var(--ink); border-color: var(--ink); }
+.trade-row > button:disabled { background: none; color: var(--muted); border-color: var(--line); cursor: default; }
+.trade-idle { margin-top: 16px; }
+.trade-unknown { color: var(--muted) !important; }
+.trade-row > button:enabled:hover { background: var(--ink); border-color: var(--ink); }
 .trade-row > button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 .trade-refused { margin: 14px 0 0; font-size: 15px; }
 .trade .quiet { font: inherit; font-weight: 600; color: var(--ink); background: none; border: 1px solid var(--ink); padding: 8px 16px; cursor: pointer; }
@@ -194,7 +197,6 @@ body:has(.cover) .site-header { display: none; }
 .cover h1 { font-size: clamp(56px, 11vw, 132px); line-height: .95; letter-spacing: -.03em; margin-bottom: 10px; }
 .cover h1::first-letter { color: var(--accent); }
 .cover-tagline { font: italic 400 clamp(20px, 2.6vw, 32px)/1.2 var(--serif); color: var(--muted); margin-bottom: clamp(36px, 6vw, 72px); }
-.cover-wait { color: var(--muted); }
 .cover-date { font: 600 clamp(22px, 2.4vw, 30px)/1.2 var(--serif); letter-spacing: -.01em; margin: 0 0 18px; }
 .cover-grid { display: grid; grid-template-columns: 1fr; gap: 16px; margin: 0; padding: 0; list-style: none; }
 @media (min-width: 600px) { .cover-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -204,10 +206,27 @@ body:has(.cover) .site-header { display: none; }
 .cover-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .cover-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .cover-card-head b { font: 600 24px/1.1 var(--serif); letter-spacing: -.01em; color: var(--ink); }
-.cover-card-error { display: block; padding-block: 24px; font-size: 13px; color: var(--muted); }
 .mini { display: block; width: 100%; height: auto; }
 .mini text { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
 .mini .chart-crowd-curve { stroke-width: 2; stroke-linejoin: round; }
 .mini-now { stroke: var(--accent); stroke-width: 1.5; }
 .cover-absent { margin: 18px 0 0; font-size: 13px; color: var(--muted); }
 .cover-absent a { color: var(--ink); text-underline-offset: 2px; }
+
+/* Loading: ghosts in the page's own layout with a slow sheen, and what arrives fades in over them. */
+@keyframes sheen { to { transform: translateX(100%); } }
+@keyframes arrive { from { opacity: 0; } }
+.ghost { position: relative; overflow: hidden; }
+.ghost::after { content: ''; position: absolute; inset: 0; transform: translateX(-100%); animation: sheen 1.8s ease-in-out infinite;
+  background: linear-gradient(100deg, transparent 30%, #fff7e680 50%, transparent 70%); }
+.ghost-bar, .ghost-word { display: inline-block; background: color-mix(in srgb, var(--line) 55%, transparent); }
+.ghost-word { width: 7.2em; height: .8em; vertical-align: baseline; }
+.ghost-bell path { fill: color-mix(in srgb, var(--line) 45%, transparent); }
+.ghost-bell line { stroke: var(--line); vector-effect: non-scaling-stroke; }
+.ghost-chart { height: 380px; }
+@media (max-width: 760px) { .ghost-chart { height: 290px; } }
+.ghost-chart .ghost-bell { display: block; width: 100%; height: 100%; }
+/* The headline's words stand where its dropdowns will, underlined the same way. */
+.ghost-pick { border-bottom: 2px dotted var(--muted); padding-right: .55em; }
+.cover-grid > li, .cover-date, .cover-absent, .market, main > h1 { animation: arrive .45s ease both; }
+@media (prefers-reduced-motion: reduce) { .ghost::after { animation: none; } .cover-grid > li, .cover-date, .cover-absent, .market, main > h1 { animation: none; } }

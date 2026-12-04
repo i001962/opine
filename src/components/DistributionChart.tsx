@@ -291,8 +291,8 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
     {/* The column stays when a live read leaves the market without a curve: a vanished panel explains nothing. */}
     {onMine && <div className="chart-side">
       <h2>Make your move</h2>
-      <p className="hint">{shape ? <><span className="touch-only">Hold and drag</span><span className="mouse-only">Drag</span> on the chart</> : 'This book is too uneven to draw a shape on right now.'}</p>
-      {mine && trade && <Trade prepared={trade.prepared} live={live} onRequote={() => setAsked(asked + 1)} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
+      <p className="hint">{shape ? <><span className="touch-only">Hold and drag</span><span className="mouse-only">Drag</span> on the chart</> : 'These prices are too uneven to draw a shape on.'}</p>
+      {shape && <Trade prepared={mine && trade ? trade.prepared : null} live={live} onRequote={() => setAsked(asked + 1)} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
       tick={specs?.tick ?? .01} x={x} width={width} left={LEFT} right={RIGHT} low={low} high={high} now={now} />}
     </div>}
   </div>

@@ -1,5 +1,6 @@
 import { Suspense } from 'react'
 import { Cover } from '@/components/Cover'
+import { CoverGhost, MarketGhost } from '@/components/Ghosts'
 import { Market } from '@/components/Market'
 import { listAssets, readAsset, readTickers } from '@/lib/derive'
 
@@ -37,8 +38,13 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   if (!wanted.asset) return <div className="cover">
     <h1>Probility</h1>
     <p className="cover-tagline">Show me the odds</p>
-    <Suspense key={wanted.expiry} fallback={<p className="cover-wait" role="status">Reading the odds</p>}><Cover wanted={wanted.expiry} /></Suspense>
+    <Suspense key={wanted.expiry} fallback={<CoverGhost />}><Cover wanted={wanted.expiry} /></Suspense>
   </div>
+  // The asset page shows in outline the moment its link is pressed, and fills in when Derive has been read.
+  return <Suspense key={`${wanted.asset}-${wanted.expiry}`} fallback={<MarketGhost asset={wanted.asset} expiry={wanted.expiry} />}><MarketPage wanted={wanted} /></Suspense>
+}
+
+async function MarketPage({ wanted }: { wanted: { asset?: string; expiry?: string } }) {
   const { assets, asset, expiries, expiry, specs, tickers, error } = await load(wanted)
   if (!assets) return <><h1>Where will it be?</h1><p className="error" role="alert">{error}</p></>
   return <Market key={`${asset}-${expiry?.date}`} assets={assets} asset={asset} expiries={expiries} expiry={expiry} tickers={tickers} specs={specs ?? undefined} error={error} />

@@ -19,7 +19,8 @@ const REFUSALS: Record<Refusal['refused'], string> = {
  * orders themselves, and the button that would send them. Drawn on the chart's own price axis.
  */
 export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMode, tick, x, width, left, right, low, high, now }: {
-  prepared: Prepared | Refusal
+  /** Null until a shape has been drawn: the form is there from the start, with nothing to send yet. */
+  prepared: Prepared | Refusal | null
   /** Take: what the held orders would cost on the book this second; null when the book cannot fill them. */
   live?: number | null
   onRequote: () => void
@@ -40,7 +41,7 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
 }) {
   const clip = `pnl${useId().replace(/\W/g, '')}`
   const [pressed, setPressed] = useState(false)
-  const ready = 'legs' in prepared ? prepared : null
+  const ready = prepared && 'legs' in prepared ? prepared : null
   // A Take is sent with this ceiling on its total cost: the quote plus the allowed slip. The loss cannot pass it.
   const limit = ready ? ready.cost * (1 + SLIPPAGE) : 0
   const slip = mode === 'take' ? limit - (ready?.cost ?? 0) : 0
@@ -52,7 +53,18 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
       <span>{mode === 'take' ? 'now' : 'on the book'}</span>
       <span className="hint">{mode === 'take' ? 'Fills at the book\'s prices when you press, within your limit.' : 'Posts your own prices. You pay if someone sells to you.'}</span>
     </div>
-    {!ready && <p className="trade-refused" role="status">{REFUSALS[(prepared as Refusal).refused]} <button type="button" className="quiet" onClick={onRequote}>Try again</button></p>}
+    {!prepared && <>
+      <div className="trade-view">
+        <dl className="trade-stats">
+          <div><dt>Max loss</dt><dd className="loss">{round(Math.max(0, Number(amount) || 0))}</dd></div>
+          <div><dt>Max profit</dt><dd className="trade-unknown">?</dd></div>
+        </dl>
+        <svg className="trade-chart" viewBox={`0 0 ${width} 150`} aria-hidden="true"><line className="trade-zero" x1={left} x2={width - right} y1="100" y2="100" /></svg>
+        <p className="trade-where">Draw your shape to see where you profit</p>
+      </div>
+      <div className="trade-row trade-idle"><button type="button" disabled>{mode === 'take' ? 'Take now' : 'Post resting orders'}</button></div>
+    </>}
+    {prepared && !ready && <p className="trade-refused" role="status">{REFUSALS[(prepared as Refusal).refused]} <button type="button" className="quiet" onClick={onRequote}>Try again</button></p>}
     {ready && (() => {
       // Straight between strikes, so these prices are every corner of the line.
       const prices = [low, ...new Set(ready.legs.map(leg => leg.option.strike).filter(strike => strike > low && strike < high).sort((a, b) => a - b)), high]

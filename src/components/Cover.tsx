@@ -32,9 +32,9 @@ async function load(wanted?: string) {
       return { asset, error: message(error) }
     }
   }))
-  // The most orderly books lead: those a smooth curve fits, best quoted first. Unreadable ones go last.
-  cards.sort((a, b) => !a.implied || !b.implied ? Number(!a.implied) - Number(!b.implied) : Number(b.smooth) - Number(a.smooth) || byOrderliness(a.implied, b.implied))
-  return { choices, expiry, cards, absent: listed.filter(item => !item.expiries.some(each => each.date === expiry.date)) }
+  // Only books a smooth curve fits are shown, because only those can be drawn on. The most orderly lead.
+  const shown = cards.flatMap(card => card.implied && card.smooth ? [{ ...card, implied: card.implied }] : []).sort((a, b) => byOrderliness(a.implied, b.implied))
+  return { choices, expiry, cards: shown, absent: listed.map(item => item.asset).filter(asset => !shown.some(card => card.asset === asset)) }
 }
 
 
@@ -50,12 +50,13 @@ export async function Cover({ wanted }: { wanted?: string }) {
       {cards.map(card => <li key={card.asset}>
         <Link className="cover-card" href={`/?asset=${card.asset}&expiry=${expiry.date}`}>
           <span className="cover-card-head"><b>{card.asset}</b>{card.spot !== undefined && <span>Now {formatPrice(card.spot)}</span>}</span>
-          {card.implied ? <MiniChart id={`mini-${card.asset}`} ranges={card.implied.ranges} shares={card.implied.shares} now={card.spot} /> : <span className="cover-card-error">{card.error}</span>}
+          <MiniChart id={`mini-${card.asset}`} ranges={card.implied.ranges} shares={card.implied.shares} now={card.spot} />
         </Link>
       </li>)}
     </ul>
-    {absent.length > 0 && <p className="cover-absent">No options that day:{' '}
-      {absent.map((item, index) => <span key={item.asset}>{index ? ', ' : ''}<Link href={`/?asset=${item.asset}`}>{item.asset}</Link></span>)}
+    {cards.length === 0 && <p className="error" role="alert">No market can be drawn that day.</p>}
+    {absent.length > 0 && <p className="cover-absent">Not shown that day:{' '}
+      {absent.map((asset, index) => <span key={asset}>{index ? ', ' : ''}<Link href={`/?asset=${asset}`}>{asset}</Link></span>)}
     </p>}
   </>
 }
