@@ -166,3 +166,38 @@ export function smoothShareAtOrAbove(ranges: readonly RangeBin[], shares: readon
     : Number.isFinite(lower) && Number.isFinite(upper) ? (upper - outcome) / (upper - lower) : 0.5
   return (shareAtOrAbove(ranges, shares, upper) + shares[ranges.indexOf(bin)] * inside) / total
 }
+
+/** The plot runs past the outermost strikes to where the curve leaves this much chance, at most this share of the strike span. */
+const TAIL_CHANCE = .005, TAIL_REACH = .25
+
+/** A curve as 300 short steps of chance per dollar across the plot. */
+export function densityLine(curve: PriceCurve, low: number, high: number): { lower: number; upper: number; density: number }[] {
+  return Array.from({ length: 300 }, (_, index) => {
+    const lower = low + (high - low) * index / 300, upper = low + (high - low) * (index + 1) / 300
+    return { lower, upper, density: (curve.cdf(upper) - curve.cdf(lower)) / (upper - lower) }
+  })
+}
+
+/** What a chart of these shares draws: the price span, a bar per range, the fitted curve, and the tallest of them. */
+export function plotOf(ranges: readonly RangeBin[], shares: readonly number[]) {
+  const edges = rangeEdges(ranges), first = edges[0], last = edges[edges.length - 1]
+  const fit = fitShares(ranges, shares), curve = fit && priceCurve(fit)
+  // A price has no overflow bucket: its tails run on, down to zero and up without limit. With a curve the axis follows
+  // them past the outermost strikes; without one the tails have no shape to draw and stay off the plot.
+  const reach = (last - first) * TAIL_REACH
+  // Snapped outward to a twentieth of the strike span, so the axis holds still while a live curve breathes.
+  const step = (last - first) / 20
+  const low = curve ? Math.max(0, first - reach, Math.floor(Math.min(first, curve.quantile(TAIL_CHANCE)) / step) * step) : first
+  const high = curve ? Math.min(last + reach, Math.ceil(Math.max(last, curve.quantile(1 - TAIL_CHANCE)) / step) * step) : last
+  // A tail bar spreads the part of the tail's exact share that the curve places on the plot.
+  const bars = ranges.flatMap((range, index) => {
+    const from = range.lower ?? low, to = range.upper ?? high
+    if (!(to > from)) return []
+    const whole = curve ? curve.cdf(range.upper ?? Infinity) - curve.cdf(range.lower ?? 0) : 0
+    const shown = range.lower !== null && range.upper !== null ? 1 : whole > 0 ? (curve!.cdf(to) - curve!.cdf(from)) / whole : 0
+    return [{ range, from, to, share: shares[index], density: shares[index] * shown / (to - from), tail: range.lower === null || range.upper === null }]
+  })
+  const line = curve && densityLine(curve, low, high)
+  const marketPeak = Math.max(...bars.map(bar => bar.density), ...(line ?? []).map(bucket => bucket.density)) || 1
+  return { edges, fit, curve, low, high, bars, line, marketPeak }
+}
