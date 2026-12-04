@@ -6,7 +6,7 @@ Design: [docs/DESIGN.md](../docs/DESIGN.md).
 
 - **Objective:** A new local repo, Probility, whose landing page lets a user pick an asset and an expiry and shows the probability distribution of the price on that date as implied by Derive's options book, in Metalog's chart; success is a live chart for ETH, BTC, SOL and HYPE with the at-or-above question answering correctly, and Metalog's repos untouched. Step 2 (user shape to orders) is out of scope and gets its own design.
 - **System fit:** Outcome (see the implied distribution) → capability (`src/domain/implied.ts`) → evidence (Derive public tickers via `src/lib/derive.ts`, strike quote coverage shown on the page) → display (`DistributionChart`); there is no prepared action, authority or execution link in step 1 because nothing is signed or sent, and no existing consumer is affected because the repo is new.
-- **Reuse and simplicity:** Metalog's `distribution.ts` is copied verbatim and `PositionChart` is cut down rather than rewritten; no wallet, SDK, wagmi, react-query, API routes or deploy files; pickers are native selects, the server reads once and the browser socket keeps it current; the copy is recorded in the design with the shared-package path if the experiment graduates.
+- **Reuse and simplicity:** Metalog's `distribution.ts` is copied verbatim and `PositionChart` is cut down rather than rewritten; no wallet, SDK, wagmi, react-query, API routes or deploy files; pickers were native selects (replaced by a styled menu of links at jango's request), the server reads once and the browser socket keeps it current; the copy is recorded in the design with the shared-package path if the experiment graduates.
 - **Evidence and unknowns:** Verified live on 2026-12-04: `api.derive.xyz/v3` public endpoints answer without auth, send no CORS allow-origin, and return bid, ask and vols per strike (fixture saved from ETH 25 Dec); unverified: quote quality on SOL and HYPE wings, and Next 16 fetch caching for POST, which is why the cache is a small in-memory map.
 - **Verification:** `npm run check` (lint, typecheck, vitest, build); vitest covers flat-vol shares against the lognormal closed form, the live fixture (shares sum to 1, non-decreasing cumulative chance, quoted-strike count) and Derive response parsing; the running page is loaded in a browser for each asset and a failed read is shown as an error; Codex reviews the plan and the result.
 - **Resource budget:** One session, one new repo, about ten source files; live Derive reads are bounded to one instruments call per asset and one tickers call per expiry viewed; replan if the fitted curve misrepresents the bars or Derive's data is too sparse to show honestly.
@@ -47,6 +47,27 @@ What changed from the first plan, and why:
 Limits to know:
 
 - Between quotes the shape is Derive's own mark, which follows its pricing feed. Thin books (ADA and CC had no strike quoted on both sides) show Derive's model, and the page says how many strikes are quoted.
-- On browsers without `field-sizing` (Firefox today) the headline dropdowns are as wide as their longest option, so there is a gap before the chevron.
 - No browser test is checked in; the browser pass above was by hand.
 - Not deployed. No remote.
+
+# Step 2a: the band and the user's curve on the chart
+
+No orders, no account, nothing signed. This puts on the chart the two things both Take and Rest need: how firmly the book holds its shape, and the user's own shape.
+
+## Plan refinement
+
+- **Objective:** Show the band around the market's shape and let the user add and drag their own curve, with the at-or-above answer reading "market, you say"; success is both visible and usable on the live page, with no order code and Metalog untouched.
+- **System fit:** Outcome (see how firm the market's belief is, state your own) → capability (`implied.ts` band, `ranges.ts` price curve) → evidence (the same live Derive tickers) → display (`DistributionChart`); prepared action, authority and execution stay absent, and the user's curve is held in `Market` because the order engine will read it there.
+- **Reuse and simplicity:** The drag is Metalog's `PositionChart` pointer and keyboard handling (shift the location, scale the spread) applied to the log-price metalog the market curve already uses; the band reuses `impliedDistribution` with a vol shift rather than a second estimator; no new dependency.
+- **Evidence and unknowns:** Bids and asks strike by strike are too ragged to difference (a lone low bid makes garbage), so the band is the estimate shifted by the median distance to bid and to ask over two-sided strikes, a summary and labelled as one; how Derive builds its marks is being checked against its docs and is unconfirmed until that returns.
+- **Verification:** `npm run check` with new tests (band shares sum to 1 on the same ranges and the wide shape puts more chance in the tails than the narrow one, a dragged curve stays a valid distribution); browser pass on desktop and phone for drawing, dragging, keyboard and reset while live; Codex reviews the diff.
+- **Resource budget:** Three source files touched (`implied.ts`, `ranges.ts`, `DistributionChart.tsx`) plus `Market.tsx` and styles; replan if the stepped band reads as noise on far dates or dragging fights the hover question.
+
+## Plan
+
+- [ ] `implied.ts`: median distance to bid and ask, and a vol shift
+- [ ] `ranges.ts`: price curve from coefficients, shared by the market fit and the user's curve
+- [ ] Chart: stepped band on the bars, user's curve, drag and keys, "you say" in the answer line
+- [ ] `Market.tsx`: hold the user's curve, add and reset controls, band in the facts line
+- [ ] Tests, `npm run check`, browser pass
+- [ ] Codex review of the diff, fixes applied

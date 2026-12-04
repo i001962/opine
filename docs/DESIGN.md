@@ -32,7 +32,7 @@ The vol per strike is **Derive's mark held inside the book's best bid and ask**,
 - `src/domain/implied.ts` (pure) turns one expiry's quotes into ranges and a probability share per range. Strikes are the range edges; the ends are open. Strikes outside the 0.5% to 99.5% span fold into the open ends. The first read fixes which strikes the chart spans, so a live axis does not jump. Where the raw cumulative chance falls, isotonic regression replaces the falling run with its average (a running maximum let one stray quote flatten every strike after it); the count of strikes moved is shown.
 - `src/domain/distribution.ts` is Metalog's metalog math, unchanged. The smooth "Market curve" is a metalog fitted to the **logarithm** of price through the cumulative chance at each strike, so it has no chance below zero and a long right tail. It is shown only if it stays within 5 points of the strikes' cumulative chance; answers at a strike always come from the shares, and the curve only spreads a range's share inside it.
 - Tails: a price has no overflow bucket. The axis runs past the outermost strikes to where the curve leaves 0.5% (at most a quarter of the strike span, never below zero), and each tail is drawn as a dashed bar holding the tail's exact share as the curve spreads it.
-- `src/components/DistributionChart.tsx` is Metalog's `PositionChart` cut down to the market bars, market curve, "Now" marker and the at-or-above question, with price formatting. `src/components/Market.tsx` holds the headline (asset and date are native selects set in its type), the socket and the facts line.
+- `src/components/DistributionChart.tsx` is Metalog's `PositionChart` cut down to the market bars, market curve, "Now" marker and the at-or-above question, with price formatting. `src/components/Market.tsx` holds the headline (asset and date are buttons in its type, each opening a menu of links in the site's style; a native select was dropped because the browser sizes its menu from the 46px headline and gives no control over it), the socket and the facts line.
 - Unknown stays unknown: a failed read or an expiry with fewer than three usable strikes shows an error, never an empty or flat chart.
 
 The probabilities are risk-neutral: what option prices imply, including what traders pay for protection. The page says so in one line. Derive settles options on its own settlement price at the expiry time shown, not on the instantaneous spot.
@@ -60,10 +60,13 @@ Observations that shape the engine:
 - The user chooses to **take** (execute now) or **rest** (post orders) per submission, and how much money to put behind the change.
 - Account and execution details come later.
 
-### Proposed, not yet confirmed
-
-- Belief is a centre plus a band: centre is the mark held inside bid and ask (as built), and the narrowest and widest shapes the book's bids and asks allow are drawn as a ribbon. To verify first: how Derive builds its marks.
+- **Each mode keeps one promise** (jango approved this experience on 2026-12-04):
+  - Take: "You're in, now, at the best price." The engine picks the cheaper of book and RFQ and fills together where it can; the routing is never the user's choice. The preview's main picture is the position on the price axis: what is paid, the most that can be lost, where it pays. Shape movement is shown only when real.
+  - Rest: "Your view is posted. The market's shape includes it. You pay only if someone takes the other side." Always book orders, so the shape moves by construction and holds while they rest. Its resulting shape is exact: the book already read plus the user's orders.
+- The flow: draw the shape and enter an amount; read the disagreement back in words; compare Take and Rest side by side on real numbers; after submitting, the chart keeps the user's stake visible (a taken position as its payout, resting orders as filled or waiting with a cancel) and the live feed shows what the market did next.
 - The amount is the most the user can lose; the engine builds only positions whose worst case at expiry stays within it.
+- Belief is a centre plus a band: the centre is the mark held inside bid and ask, and the band shows how loosely the book's bids and asks pin it.
+- To start, Rest only buys options, so the worst case is the premium however fills land. A narrower-than-market view needs selling and can only be taken. Later the engine can take the protective legs first and rest the remainder.
 
 ### Execution paths (from Derive's published API spec, not exercised with an account)
 
