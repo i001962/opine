@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { bet, profitRegions } from '@/domain/bet'
 import type { Coefficients } from '@/domain/distribution'
 import { binForOutcome, fitShares, formatPrice, movedShareAtOrAbove, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove, type RangeBin } from '@/domain/ranges'
 
@@ -86,7 +87,7 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
     const above = (price: number | null, open: number) => price === null ? open : movedShareAtOrAbove(ranges, shares, market, curve, price)
     // The range where the user and the market differ most, to read the disagreement back.
     const gaps = ranges.map((range, index) => ({ range, market: shares[index], mine: above(range.lower, 1) - above(range.upper, 0) }))
-    return { line, above, widest: gaps.reduce((best, gap) => Math.abs(gap.mine - gap.market) > Math.abs(best.mine - best.market) ? gap : best) }
+    return { line, above, shares: gaps.map(gap => gap.mine), widest: gaps.reduce((best, gap) => Math.abs(gap.mine - gap.market) > Math.abs(best.mine - best.market) ? gap : best) }
   }, [mine, market, ranges, shares, low, high])
   // The band's reach on each bar that has both edges: the lowest and highest density the two shapes and the estimate give it.
   const bands = band ? bars.flatMap(bar => {
@@ -94,6 +95,10 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
     const index = ranges.indexOf(bar.range), densities = [bar.density, ...band.map(side => side[index] / (bar.to - bar.from))]
     return [{ bar, lowest: Math.min(...densities), highest: Math.max(...densities) }]
   }) : []
+  // How much the user puts behind their shape: the most they can lose.
+  const [amount, setAmount] = useState('100')
+  const pnl = own?.shares ? bet(shares, own.shares, Number(amount)) : null
+  const money = (value: number) => `${value < 0 ? '-' : ''}$${Math.round(Math.abs(value)).toLocaleString('en-US')}`
   // The user's shape starts as the market's: the first drag or arrow key makes it theirs, with nothing to switch on.
   const shape = onMine ? mine ?? fit : null
   // The user's curve may stand up to twice as tall as the market before it runs off the top.
@@ -233,6 +238,38 @@ export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
       {shape && !mine && <span className="hint"><span className="touch-only">Hold and drag</span><span className="mouse-only">Drag</span> the chart to draw your own shape.</span>}
       {own?.widest && Math.abs(own.widest.mine - own.widest.market) >= .005 && <span aria-live="polite">Biggest difference: {own.widest.range.label}. Market {percent(own.widest.market)}, you {percent(own.widest.mine)}.</span>}
     </div>}
+    {mine && onMine && <section className="bet" aria-label="Your trade">
+      <div className="bet-row">
+        <label>Back it with <span className="bet-amount">$<input type="number" inputMode="decimal" min="1" step="1" value={amount} onChange={event => setAmount(event.target.value)} /></span></label>
+        {/* Trading is not connected yet. */}
+        <button type="button" disabled>Execute</button>
+      </div>
+      {pnl && (() => {
+        const most = Math.max(...pnl), stake = Number(amount)
+        // Drawn on the chart's own price axis. A long shot's profit is cut off at eight times the stake so the loss stays visible.
+        const PANEL = 150, top = 12, bottom = PANEL - 12, high = Math.min(most, stake * 8), low = -stake
+        const at = (value: number) => round(top + (high - Math.min(high, value)) / (high - low) * (bottom - top))
+        const steps = bars.map(bar => ({ bar, value: pnl[ranges.indexOf(bar.range)] }))
+        return <>
+          <dl className="bet-stats">
+            <div><dt>Max loss</dt><dd className="loss">{money(stake)}</dd></div>
+            <div><dt>Profit if it ends</dt><dd>{profitRegions(ranges, pnl)}</dd></div>
+            <div><dt>Max profit</dt><dd className="profit">{money(most)}</dd></div>
+          </dl>
+          <svg className="bet-chart" viewBox={`0 0 ${width} ${PANEL}`} role="img" aria-label={`Profit or loss by price at expiry: lose up to ${money(stake)}, win up to ${money(most)}`}>
+            {steps.map(({ bar, value }) => <rect key={bar.range.tierId} className={value > 0 ? 'profit' : 'loss'}
+              x={x(bar.from)} width={Math.max(0, round(x(bar.to) - x(bar.from)))} y={Math.min(at(0), at(value))} height={Math.abs(at(value) - at(0))} />)}
+            <line className="bet-zero" x1={LEFT} x2={width - RIGHT} y1={at(0)} y2={at(0)} />
+            {now !== undefined && <line className="bet-now" x1={x(clamp(now))} x2={x(clamp(now))} y1={top} y2={bottom} />}
+            <path className="bet-line" d={steps.map(({ bar, value }, index) => `${index ? 'L' : 'M'}${x(bar.from)},${at(value)} L${x(bar.to)},${at(value)}`).join(' ')} />
+            <text x={LEFT + 4} y={top + 10}>{money(high)}{high < most ? ' or more' : ''}</text>
+            <text x={LEFT + 4} y={at(0) - 4}>$0</text>
+            <text x={LEFT + 4} y={bottom - 3}>{money(-stake)}</text>
+          </svg>
+          <p className="hint">Estimated at current market prices, before fees and spread.</p>
+        </>
+      })()}
+    </section>}
     <div className="distribution-selection" role="status" aria-label="Selected range">{selected ? describe(selected.range) : ''}</div>
   </>
 }

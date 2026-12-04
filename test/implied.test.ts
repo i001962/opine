@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { bet } from '@/domain/bet'
 import { impliedDistribution, normalCdf, type OptionQuote } from '@/domain/implied'
 import { CURVE_TOLERANCE, curveFromShares, fitShares, movedShareAtOrAbove, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
 import { parseChain, parseExpiries } from '@/lib/derive-wire'
@@ -139,6 +140,21 @@ describe('a live Derive chain (ETH, 25 Dec 2026, read 2026-12-04)', () => {
     // Prices cannot go below zero, and the curve agrees.
     expect(curve!.cdf(0)).toBe(0)
     expect(curve!.quantile(.001)).toBeGreaterThan(0)
+  })
+})
+
+describe('bet', () => {
+  const market = [.1, .2, .4, .2, .1], mine = [.02, .08, .3, .35, .25]
+  it('loses exactly the stake at worst, is fair at market prices and pays under the user\'s shape', () => {
+    const pnl = bet(market, mine, 100)!
+    expect(Math.min(...pnl)).toBeCloseTo(-100, 9)
+    expect(pnl.reduce((sum, value, index) => sum + value * market[index], 0)).toBeCloseTo(0, 9)
+    expect(pnl.reduce((sum, value, index) => sum + value * mine[index], 0)).toBeGreaterThan(0)
+    expect(pnl.indexOf(Math.max(...pnl))).toBe(4)
+  })
+  it('has no trade when the shapes agree or nothing is staked', () => {
+    expect(bet(market, market, 100)).toBeNull()
+    expect(bet(market, mine, 0)).toBeNull()
   })
 })
 
