@@ -10,3 +10,7 @@ jango corrected the headline dropdowns twice: the macOS menu opened at headline 
 ## A gesture must be a continuous function of the pointer (jango, 2026-12-04)
 
 jango: "at no point should a drag cause the graph to jump". Three things I had built jumped: a search over candidate shapes on every move (the best candidate flips between distant shapes), a dead zone whose full offset landed on the first counted move, and live market ticks rescaling the frame under the hand. Rule: map pointer distance to the shape directly, measure a drag from where it starts counting, hold live data still for the length of a gesture, and when a shape is invalid keep the last one drawn. Check by stepping a simulated drag one pixel at a time and logging the largest change between steps, before reporting a gesture as done.
+
+## No native select anywhere on this site (jango, 2026-12-04, third time)
+
+I used a styled native `<select>` for Take now / Rest after jango had already rejected native selects twice in the headline. The closed control looked right, the open menu is the OS's and landed off to the side at the wrong size. Rule for Probility: every dropdown is `src/components/Pick.tsx`. I cannot see a native menu in Playwright, which is itself the signal not to ship one.
