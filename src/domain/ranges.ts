@@ -1,4 +1,4 @@
-import { cdf, fitMetalog, quantile } from './distribution'
+import { cdf, fitMetalog, quantile, type Coefficients } from './distribution'
 
 /** Range helpers from Metalog's `ranges.ts`, with prices in place of percentage changes. */
 export type RangeBin = {
@@ -62,6 +62,25 @@ export const CURVE_TOLERANCE = 0.05
  * a curve that contradicts the bars is not shown.
  */
 export function curveFromShares(ranges: readonly RangeBin[], shares: readonly number[]): PriceCurve | null {
+  const fit = fitShares(ranges, shares)
+  return fit && priceCurve(fit)
+}
+
+/** The distribution of price whose logarithm follows these metalog coefficients. */
+export function priceCurve(fit: Coefficients): PriceCurve {
+  return {
+    cdf: price => price > 0 ? cdf(fit, Math.log(price)) : 0,
+    quantile: probability => Math.exp(quantile(fit, probability)),
+  }
+}
+
+/** A curve moved and stretched: every price multiplied by `times`, and the spread around the median scaled by `spread`. */
+export function reshape(fit: Coefficients, times: number, spread: number): Coefficients {
+  return fit.map((value, index) => index === 0 ? value + Math.log(times) : value * spread) as unknown as Coefficients
+}
+
+/** The coefficients behind `curveFromShares`. */
+export function fitShares(ranges: readonly RangeBin[], shares: readonly number[]): Coefficients | null {
   const total = shares.reduce((sum, share) => sum + share, 0)
   const edges = rangeEdges(ranges)
   if (!(total > 0) || edges.some(edge => !(edge > 0))) return null
@@ -71,11 +90,8 @@ export function curveFromShares(ranges: readonly RangeBin[], shares: readonly nu
   const slope = (index: number) => index < 0 || index >= edges.length - 1 ? 0 : (p[index + 1] - p[index]) / (logs[index + 1] - logs[index])
   const fit = fitMetalog(logs.map((value, index) => ({ p: p[index], value, weight: (slope(index - 1) + slope(index)) / 2 })))
   if (!fit) return null
-  const curve: PriceCurve = {
-    cdf: price => price > 0 ? cdf(fit, Math.log(price)) : 0,
-    quantile: probability => Math.exp(quantile(fit, probability)),
-  }
-  return edges.some((edge, index) => Math.abs(curve.cdf(edge) - p[index]) > CURVE_TOLERANCE) ? null : curve
+  const curve = priceCurve(fit)
+  return edges.some((edge, index) => Math.abs(curve.cdf(edge) - p[index]) > CURVE_TOLERANCE) ? null : fit
 }
 
 /** Share at or above any value: exact at range edges, spread within a range by a smooth curve's shape (a CDF). */

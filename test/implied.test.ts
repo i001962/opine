@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { impliedDistribution, normalCdf, type OptionQuote } from '@/domain/implied'
-import { CURVE_TOLERANCE, curveFromShares, rangeEdges, shareAtOrAbove } from '@/domain/ranges'
+import { CURVE_TOLERANCE, curveFromShares, fitShares, priceCurve, rangeEdges, reshape, shareAtOrAbove } from '@/domain/ranges'
 import { parseChain, parseExpiries } from '@/lib/derive-wire'
 
 const flat = (strikes: number[], iv: number): OptionQuote[] => strikes.map(strike => ({ strike, type: 'C', bidIv: iv - .01, askIv: iv + .01, markIv: iv }))
@@ -93,6 +93,31 @@ describe('a live Derive chain (ETH, 25 Dec 2026, read 2026-12-04)', () => {
     const above = shareAtOrAbove(result.ranges, result.shares, 1600)
     expect(above).toBeGreaterThan(.3)
     expect(above).toBeLessThan(.5)
+  })
+
+  it('draws a band from the book: lower vols narrow the shape, higher vols widen it, on the same ranges', () => {
+    expect(result.slack.below).toBeGreaterThan(0)
+    expect(result.slack.above).toBeGreaterThan(0)
+    const edges = rangeEdges(result.ranges)
+    const narrow = impliedDistribution(chain, edges, -result.slack.below), wide = impliedDistribution(chain, edges, result.slack.above)
+    for (const side of [narrow, wide]) {
+      expect(rangeEdges(side.ranges)).toEqual(edges)
+      expect(side.shares.reduce((sum, share) => sum + share, 0)).toBeCloseTo(1, 12)
+    }
+    const tails = (shares: number[]) => shares[0] + shares[shares.length - 1]
+    expect(tails(narrow.shares)).toBeLessThan(tails(result.shares))
+    expect(tails(wide.shares)).toBeGreaterThan(tails(result.shares))
+  })
+
+  it('keeps a moved and stretched curve a distribution', () => {
+    const fit = fitShares(result.ranges, result.shares)!
+    const before = priceCurve(fit), after = priceCurve(reshape(fit, 1.1, 1.5))
+    expect(after.quantile(.5)).toBeCloseTo(before.quantile(.5) * 1.1, 6)
+    expect(after.quantile(.9) / after.quantile(.1)).toBeGreaterThan(before.quantile(.9) / before.quantile(.1))
+    const prices = Array.from({ length: 200 }, (_, index) => 200 + index * 25)
+    expect(prices.every((price, index) => index === 0 || after.cdf(price) >= after.cdf(prices[index - 1]))).toBe(true)
+    expect(after.cdf(1)).toBeLessThan(.001)
+    expect(after.cdf(1e6)).toBeGreaterThan(.999)
   })
 
   it('fits a market curve that stays close to the bars', () => {

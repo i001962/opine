@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Coefficients } from '@/domain/distribution'
 import { impliedDistribution } from '@/domain/implied'
 import { formatPrice, rangeEdges } from '@/domain/ranges'
 import { DERIVE_WS, parseChain, tickerChannel, type Expiry, type Tickers } from '@/lib/derive-wire'
@@ -64,6 +65,8 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, error 
 }) {
   const [tickers, setTickers] = useState(first)
   const [live, setLive] = useState(false)
+  // The user's own shape. The order engine will read it from here.
+  const [mine, setMine] = useState<Coefficients | null>(null)
 
   useEffect(() => {
     if (!first) return
@@ -100,7 +103,14 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, error 
     if (!tickers || !expiry) return null
     try {
       const chain = parseChain(tickers, expiry.at)
-      return { chain, implied: impliedDistribution(chain, edges) }
+      const implied = impliedDistribution(chain, edges)
+      // The same strikes with every vol moved to the typical bid, then the typical ask: the narrowest and widest shapes.
+      const side = (shift: number) => {
+        try { const { shares } = impliedDistribution(chain, rangeEdges(implied.ranges), shift); return shares.length === implied.shares.length ? shares : null }
+        catch { return null }
+      }
+      const narrow = side(-implied.slack.below), wide = side(implied.slack.above)
+      return { chain, implied, band: narrow && wide && implied.slack.below + implied.slack.above > 0 ? [narrow, wide] as const : undefined }
     } catch (failure) {
       return { failure: failure instanceof Error ? failure.message : 'These prices could not be read.' }
     }
@@ -118,12 +128,12 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, error 
     </h1>
     {problem && <p className="error" role="alert">{problem}</p>}
     {read?.implied && expiry && <section className="market">
-      <DistributionChart ranges={read.implied.ranges} shares={read.implied.shares} now={read.chain.spot || undefined} />
+      <DistributionChart ranges={read.implied.ranges} shares={read.implied.shares} now={read.chain.spot || undefined} band={read.band} mine={mine} onMine={setMine} />
       <p className="facts">
         {live ? <span className="live">Live</span> : `Read at ${clock.format(read.chain.readAt)} UTC.`}
         {' '}Settles {fullDay.format(expiry.at * 1000)}, {clock.format(expiry.at * 1000).slice(0, 5)} UTC.
         {' '}Forward price {formatPrice(read.chain.forward)}.
-        {' '}Each strike uses Derive&apos;s mark price, held inside the book&apos;s bid and ask; {read.implied.quoted} of {read.implied.strikes} strikes are quoted on both sides.
+        {' '}Each strike uses Derive&apos;s mark price, held inside the book&apos;s bid and ask; {read.implied.quoted} of {read.implied.strikes} strikes are quoted on both sides{read.band ? `, leaving about ${(read.implied.slack.below * 100).toFixed(1)} vol points of room below and ${(read.implied.slack.above * 100).toFixed(1)} above` : ''}.
         {read.implied.repaired > 0 && ` ${read.implied.repaired} strike${read.implied.repaired === 1 ? ' was' : 's were'} adjusted where prices implied a negative chance.`}
       </p>
       <p className="hint">These are the chances option prices imply, which include what traders pay for protection. They are not a forecast.</p>

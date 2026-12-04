@@ -22,6 +22,8 @@ export type Implied = {
   quoted: number
   /** Strikes whose raw chance was moved to keep the cumulative chance from falling. */
   repaired: number
+  /** How far the book's best bid and best ask sit from the vol used, in vol (0.02 is 2 points): the median over strikes quoted on both sides. */
+  slack: { below: number; above: number }
 }
 
 const TAIL = 0.005
@@ -30,8 +32,10 @@ const TAIL = 0.005
  * The distribution option prices imply (Breeden-Litzenberger): the chance of ending above a strike is minus the slope
  * of the call price across strikes. With a vol per strike that is N(d2) − F * n(d1) * √T * dσ/dK, in forward terms.
  * `keep` pins the outermost strikes shown to an earlier result's range edges, so a live chart's axis holds still.
+ * `shift` moves every strike's vol by the same amount: with `slack` it gives the narrowest and widest shapes the book's
+ * bids and asks typically allow. Bids and asks are too ragged strike by strike to difference directly.
  */
-export function impliedDistribution(chain: Chain, keep?: readonly number[]): Implied {
+export function impliedDistribution(chain: Chain, keep?: readonly number[], shift = 0): Implied {
   const { forward, years } = chain
   if (!(forward > 0) || !Number.isFinite(forward)) throw new Error('The forward price is missing.')
   if (!(years > 0) || !Number.isFinite(years)) throw new Error('This expiry has settled.')
@@ -48,6 +52,10 @@ export function impliedDistribution(chain: Chain, keep?: readonly number[]): Imp
     return point ? [{ strike, ...point }] : []
   })
   if (points.length < 3) throw new Error('Too few strikes have prices to show a distribution.')
+  const median = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0
+  const twoSided = points.filter(point => point.quoted)
+  const slack = { below: median(twoSided.map(point => point.iv - point.bid)), above: median(twoSided.map(point => point.ask - point.iv)) }
+  for (const point of points) point.iv = Math.max(.01, point.iv + shift)
 
   const root = Math.sqrt(years)
   const raw = points.map((point, index) => {
@@ -72,6 +80,7 @@ export function impliedDistribution(chain: Chain, keep?: readonly number[]): Imp
     strikes: points.length,
     quoted: points.filter(point => point.quoted).length,
     repaired,
+    slack,
   }
 }
 
@@ -107,7 +116,7 @@ function nonDecreasing(values: readonly number[]): number[] {
  * A plain bid/ask midpoint is unusable here; far-dated quotes are 20 to 30 vol points wide and the midpoint is noise.
  * Null when there is no vol at all, or the quotes cross.
  */
-function vol(quotes: readonly OptionQuote[]): { iv: number; quoted: boolean } | null {
+function vol(quotes: readonly OptionQuote[]): { iv: number; quoted: boolean; bid: number; ask: number } | null {
   const positive = (values: number[]) => values.filter(value => value > 0 && Number.isFinite(value))
   const bid = Math.max(0, ...positive(quotes.map(quote => quote.bidIv)))
   const ask = Math.min(Infinity, ...positive(quotes.map(quote => quote.askIv)))
@@ -115,7 +124,7 @@ function vol(quotes: readonly OptionQuote[]): { iv: number; quoted: boolean } | 
   const quoted = bid > 0 && ask < Infinity
   const mark = positive(quotes.map(quote => quote.markIv))[0] ?? (quoted ? (bid + ask) / 2 : 0)
   const iv = Math.min(Math.max(mark, bid), ask)
-  return iv > 0 && Number.isFinite(iv) ? { iv, quoted } : null
+  return iv > 0 && Number.isFinite(iv) ? { iv, quoted, bid, ask } : null
 }
 
 function normalPdf(x: number): number {

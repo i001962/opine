@@ -69,6 +69,17 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .chart polygon:focus { outline: none; }
 .chart polygon:focus-visible { stroke: var(--ink); stroke-width: 2; }
 .chart-crowd-curve { stroke: var(--cta); stroke-width: 2.2; fill: none; }
+.chart-mine-curve { stroke: var(--blue); stroke-width: 2.8; fill: none; }
+.chart[data-editing] { cursor: grab; touch-action: none; }
+.chart[data-editing]:active { cursor: grabbing; }
+/* How far each bar could stand inside the book's bids and asks. */
+.chart-band { fill: var(--ink); fill-opacity: .2; }
+.chart-ask-mine b { color: var(--blue); font-weight: 650; }
+.chart-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-block: 4px 14px; font-size: 14px; }
+.chart-tools button { font: inherit; font-weight: 600; color: var(--surface); background: var(--ink); border: 1px solid var(--ink); padding: 8px 14px; cursor: pointer; }
+.chart-tools button:hover { background: var(--blue); border-color: var(--blue); }
+.chart-tools button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.chart-tools .hint { margin: 0; }
 .dot-a { fill: var(--accent); } .dot-b { fill: #e7a14a; } .dot-c { fill: var(--blue); opacity: .5; }
 .chart-callout { position: absolute; transform: translate(-50%, calc(-100% - 10px)); pointer-events: none; display: grid; gap: 1px; padding: 7px 10px 8px; background: var(--ink); color: var(--surface); font-size: 13px; line-height: 1.35; white-space: nowrap; font-variant-numeric: tabular-nums; box-shadow: 0 4px 14px #2a234233; }
 .chart-callout::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: var(--ink); }
@@ -84,7 +95,9 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .chart-now line { stroke: var(--accent); stroke-width: 2; }
 .chart .chart-now text { fill: var(--accent); font-weight: 650; }
 .distribution-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; margin-block: 6px 10px; color: var(--muted); font-size: 12px; }
-.distribution-crowd, .distribution-tail, .distribution-crowd-curve { display: inline-flex; align-items: center; gap: 6px; }
+.distribution-crowd, .distribution-tail, .distribution-crowd-curve, .distribution-band, .distribution-mine { display: inline-flex; align-items: center; gap: 6px; }
+.distribution-band::before { content: ''; width: 14px; height: 10px; background: #2a234233; }
+.distribution-mine::before { content: ''; width: 20px; border-top: 3px solid var(--blue); }
 .distribution-tail::before { content: ''; width: 14px; height: 10px; border: 1px dashed #c9773c; }
 .distribution-crowd::before { content: ''; width: 14px; height: 10px; background: radial-gradient(circle, var(--accent) 1.4px, transparent 1.8px) 0 0 / 5px 5px; }
 .distribution-crowd-curve::before { content: ''; width: 20px; border-top: 3px solid var(--cta); }

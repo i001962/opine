@@ -1,20 +1,27 @@
 'use client'
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { binForOutcome, curveFromShares, formatPrice, rangeEdges, shareAtOrAbove, smoothShareAtOrAbove, type RangeBin } from '@/domain/ranges'
+import type { Coefficients } from '@/domain/distribution'
+import { binForOutcome, fitShares, formatPrice, priceCurve, rangeEdges, reshape, shareAtOrAbove, smoothShareAtOrAbove, type RangeBin } from '@/domain/ranges'
 
 const LEFT = 8, RIGHT = 8, TOP = 24, BOTTOM = 51
 /** The plot runs past the outermost strikes to where the curve leaves this much chance, at most this share of the strike span. */
 const TAIL_CHANCE = .005, TAIL_REACH = .25
 
-/** Metalog's PositionChart, showing one distribution: the market's share per range and a curve fitted through it. */
-export function DistributionChart({ ranges, shares, now }: {
+/** Metalog's PositionChart over prices: the market's share per range, a curve fitted through it, and the user's own curve. */
+export function DistributionChart({ ranges, shares, now, band, mine, onMine }: {
   ranges: RangeBin[]
   /** Probability per range. */
   shares: number[]
   /** The price now. */
   now?: number
+  /** Shares per range for the narrowest and the widest shape the book's bids and asks allow. */
+  band?: readonly [number[], number[]]
+  /** The user's own shape, as metalog coefficients of log price. */
+  mine?: Coefficients | null
+  onMine?: (mine: Coefficients | null) => void
 }) {
+  const drag = useRef<{ x: number; y: number; width: number; from: Coefficients; median: number } | null>(null)
   const element = useRef<SVGSVGElement>(null)
   const descriptionId = useId()
   const dots = `dots${useId().replace(/\W/g, '')}`
@@ -30,9 +37,9 @@ export function DistributionChart({ ranges, shares, now }: {
     if (element.current) observer.observe(element.current)
     return () => observer.disconnect()
   }, [])
-  const { edges, curve, low, high, bars, line, peak } = useMemo(() => {
+  const { edges, fit, curve, low, high, bars, line, marketPeak } = useMemo(() => {
     const edges = rangeEdges(ranges), first = edges[0], last = edges[edges.length - 1]
-    const curve = curveFromShares(ranges, shares)
+    const fit = fitShares(ranges, shares), curve = fit && priceCurve(fit)
     // A price has no overflow bucket: its tails run on, down to zero and up without limit. With a curve the axis follows
     // them past the outermost strikes; without one the tails have no shape to draw and stay off the plot.
     const reach = (last - first) * TAIL_REACH
@@ -48,13 +55,36 @@ export function DistributionChart({ ranges, shares, now }: {
       const shown = range.lower !== null && range.upper !== null ? 1 : whole > 0 ? (curve!.cdf(to) - curve!.cdf(from)) / whole : 0
       return [{ range, from, to, share: shares[index], density: shares[index] * shown / (to - from), tail: range.lower === null || range.upper === null }]
     })
-    const line = curve && Array.from({ length: 300 }, (_, index) => {
+    const line = !curve ? null : Array.from({ length: 300 }, (_, index) => {
       const lower = low + (high - low) * index / 300, upper = low + (high - low) * (index + 1) / 300
       return { lower, upper, density: (curve.cdf(upper) - curve.cdf(lower)) / (upper - lower) }
     })
-    const peak = Math.max(...bars.map(bar => bar.density), ...(line ?? []).map(bucket => bucket.density)) || 1
-    return { edges, curve, low, high, bars, line, peak }
+    const marketPeak = Math.max(...bars.map(bar => bar.density), ...(line ?? []).map(bucket => bucket.density)) || 1
+    return { edges, fit, curve, low, high, bars, line, marketPeak }
   }, [ranges, shares])
+  const market = curve
+  const own = useMemo(() => {
+    if (!mine) return null
+    const curve = priceCurve(mine)
+    const line = Array.from({ length: 300 }, (_, index) => {
+      const lower = low + (high - low) * index / 300, upper = low + (high - low) * (index + 1) / 300
+      return { lower, upper, density: (curve.cdf(upper) - curve.cdf(lower)) / (upper - lower) }
+    })
+    // The user's numbers are the market's own, moved by the difference between the two curves: an untouched shape
+    // agrees with the market exactly, though the market curve only approximates the bars.
+    const below = (price: number) => curve.cdf(price) - (market?.cdf(price) ?? curve.cdf(price))
+    // The range where the user and the market differ most, to read the disagreement back.
+    const gaps = ranges.map((range, index) => ({ range, market: shares[index], mine: Math.min(1, Math.max(0, shares[index] + below(range.upper ?? Infinity) - below(range.lower ?? 0))) }))
+    return { below, line, widest: gaps.reduce((best, gap) => Math.abs(gap.mine - gap.market) > Math.abs(best.mine - best.market) ? gap : best) }
+  }, [mine, market, ranges, shares, low, high])
+  // The band's reach on each bar that has both edges: the lowest and highest density the two shapes and the estimate give it.
+  const bands = band ? bars.flatMap(bar => {
+    if (bar.tail) return []
+    const index = ranges.indexOf(bar.range), densities = [bar.density, ...band.map(side => side[index] / (bar.to - bar.from))]
+    return [{ bar, lowest: Math.min(...densities), highest: Math.max(...densities) }]
+  }) : []
+  // The user's curve may stand up to twice as tall as the market before it runs off the top.
+  const peak = Math.max(marketPeak, ...bands.map(item => item.highest), Math.min(marketPeak * 2, ...(own ? [Math.max(...own.line.map(bucket => bucket.density))] : [0])))
   const span = high - low
   const plotLeft = LEFT, plotWidth = width - LEFT - RIGHT, plotHeight = HEIGHT - TOP - BOTTOM
   const axis = HEIGHT - BOTTOM
@@ -83,6 +113,8 @@ export function DistributionChart({ ranges, shares, now }: {
     setSelectedTier(binForOutcome(ranges, outcome).tierId)
     setCallout(true)
   }
+  const steps = (path: { lower: number; upper: number; density: number }[]) =>
+    path.map((bucket, index) => `${index ? 'L' : 'M'}${x(bucket.lower)},${y(Math.min(bucket.density, peak))} L${x(bucket.upper)},${y(Math.min(bucket.density, peak))}`).join(' ')
 
   // The asked price, defaulting to the price now.
   const edge = edgeAt ?? ask(now ?? (low + high) / 2)
@@ -93,18 +125,36 @@ export function DistributionChart({ ranges, shares, now }: {
       <p className="chart-ask" aria-live="polite">
         <strong>{percent(answer)}</strong>
         <span>chance it ends <button type="button" onClick={() => setBelow(!below)}>{below ? 'below' : 'at or above'}</button> {formatPrice(edge)}</span>
+        {own && <span className="chart-ask-mine">You say <b>{percent(Math.min(1, Math.max(0, answer + (below ? 1 : -1) * own.below(edge))))}</b></span>}
       </p>
-      <svg ref={element} className="chart" viewBox={`0 0 ${width} ${HEIGHT}`} role="img" aria-label="Probability distribution of the price at expiry" tabIndex={0} aria-describedby={descriptionId}
+      <svg ref={element} className="chart" data-editing={mine ? 'true' : undefined} viewBox={`0 0 ${width} ${HEIGHT}`} role="img" aria-label="Probability distribution of the price at expiry" tabIndex={0} aria-describedby={descriptionId}
         onPointerLeave={event => { if (event.pointerType === 'mouse') setCallout(false) }}
-        onPointerDown={event => selectAt(event.clientX)}
-        onPointerMove={event => selectAt(event.clientX)}
+        onPointerDown={event => {
+          selectAt(event.clientX)
+          if (!mine || !own || !onMine) return
+          event.currentTarget.setPointerCapture(event.pointerId)
+          drag.current = { x: event.clientX, y: event.clientY, width: event.currentTarget.getBoundingClientRect().width, from: mine, median: priceCurve(mine).quantile(.5) }
+        }}
+        onPointerMove={event => {
+          const start = drag.current
+          if (!start) return selectAt(event.clientX)
+          // Sideways moves the curve by the same distance on the price axis; up widens it, down narrows it.
+          const moved = (event.clientX - start.x) / start.width * width / plotWidth * span
+          onMine?.(reshape(start.from, Math.max(.05, 1 + moved / start.median), Math.exp(Math.max(-2, Math.min(2, (start.y - event.clientY) / 140)))))
+        }}
+        onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} onLostPointerCapture={() => { drag.current = null }}
         onKeyDown={event => {
+          if (mine && onMine && (event.shiftKey || ['ArrowUp', 'ArrowDown'].includes(event.key)) && event.key.startsWith('Arrow')) {
+            event.preventDefault()
+            const up = ['ArrowUp', 'ArrowRight'].includes(event.key)
+            return onMine(['ArrowUp', 'ArrowDown'].includes(event.key) ? reshape(mine, 1, up ? 1.05 : 1 / 1.05) : reshape(mine, up ? 1.01 : 1 / 1.01, 1))
+          }
           if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
           event.preventDefault()
           const step = event.key === 'ArrowLeft' ? -1 : 1
           setEdgeAt(curve ? ask(edge + span * .015 * step) : edges[Math.min(edges.length - 1, Math.max(0, edges.indexOf(edge) + step))])
         }}>
-        <desc id={descriptionId}>Bars show the chance of each price range divided by its width; the line is a smooth curve through them. The dashed bars at either end are the tails beyond the listed strikes. Point at a price, or use the arrow keys, to ask the chance of ending at or above it.</desc>
+        <desc id={descriptionId}>Bars show the chance of each price range divided by its width; the line is a smooth curve through them. The dashed bars at either end are the tails beyond the listed strikes. Point at a price, or use the arrow keys, to ask the chance of ending at or above it.{mine ? ' Drag your shape to move it, up to widen and down to narrow. Shift and the left or right arrow move it; the up and down arrows change its spread.' : ''}</desc>
         <defs><pattern id={dots} width="7" height="7" patternUnits="userSpaceOnUse">
           <circle cx="2" cy="2" r="1.7" className="dot-a" /><circle cx="5.5" cy="5" r="1.5" className="dot-b" /><circle cx="5" cy="1.5" r=".9" className="dot-c" />
         </pattern></defs>
@@ -115,6 +165,8 @@ export function DistributionChart({ ranges, shares, now }: {
             points={`${left + inset},${axis} ${left + inset},${top} ${right - inset},${top} ${right - inset},${axis}`}
             tabIndex={0} aria-label={describe(bar.range)} onFocus={() => { setSelectedTier(bar.range.tierId); setEdgeAt(ask(bar.range.lower ?? bar.to)); setCallout(true) }} />
         })}
+        {bands.map(({ bar, lowest, highest }) => <rect key={bar.range.tierId} className="chart-band" pointerEvents="none"
+          x={x(bar.from)} width={Math.max(0, round(x(bar.to) - x(bar.from)))} y={y(highest)} height={Math.max(1, round(y(lowest) - y(highest)))} />)}
         {/* The asked side is shaded and the price is named on the axis, so the line reads as the question. */}
         <g className="chart-edge" pointerEvents="none">
           <polygon points={`${x(edge)},${TOP} ${below ? LEFT : width - RIGHT},${TOP} ${below ? LEFT : width - RIGHT},${axis} ${x(edge)},${axis}`} />
@@ -129,8 +181,8 @@ export function DistributionChart({ ranges, shares, now }: {
             <text x={at} y={TOP - 8} textAnchor={anchor}>Now {formatPrice(now)}</text>
           </g>
         })()}
-        {line && <path className="chart-crowd-curve" pointerEvents="none"
-          d={line.map((bucket, index) => `${index ? 'L' : 'M'}${x(bucket.lower)},${y(bucket.density)} L${x(bucket.upper)},${y(bucket.density)}`).join(' ')} />}
+        {line && <path className="chart-crowd-curve" pointerEvents="none" d={steps(line)} />}
+        {own && <path className="chart-mine-curve" pointerEvents="none" d={steps(own.line)} />}
         <line x1={LEFT} x2={width - RIGHT} y1={axis} y2={axis} className="chart-axis" />
         {ticks.filter(tick => tick === edge || Math.abs(x(tick) - x(edge)) > 56).map(tick => <text key={tick}
           x={x(tick)} y={HEIGHT - 28} textAnchor={x(tick) < 40 ? 'start' : x(tick) > width - 40 ? 'end' : 'middle'} className={tick === edge ? 'chart-tick-asked' : undefined}>
@@ -150,10 +202,18 @@ export function DistributionChart({ ranges, shares, now }: {
       <span className="distribution-crowd">Market, per price range</span>
       {bars.some(bar => bar.tail) && <span className="distribution-tail">Beyond the listed strikes</span>}
       {curve && <span className="distribution-crowd-curve">Market curve</span>}
+      {bands.length > 0 && <span className="distribution-band">Room inside bid and ask</span>}
+      {own && <span className="distribution-mine">Your shape</span>}
       {/* A tail with no curve to shape it has no bar, so its share is stated here instead of dropped. */}
       {ranges.filter(range => (range.lower === null || range.upper === null) && !bars.some(bar => bar.range === range))
         .map(range => <span key={range.tierId}>{describe(range)}</span>)}
     </div>
+    {onMine && fit && <div className="chart-tools">
+      {mine
+        ? <><button type="button" onClick={() => onMine(null)}>Remove your shape</button><span className="hint">Drag to move it. Drag up to widen, down to narrow.</span></>
+        : <button type="button" onClick={() => onMine(fit)}>Draw your shape</button>}
+      {own && Math.abs(own.widest.mine - own.widest.market) >= .005 && <span aria-live="polite">Biggest difference: {own.widest.range.label}. Market {percent(own.widest.market)}, you {percent(own.widest.mine)}.</span>}
+    </div>}
     <div className="distribution-selection" role="status" aria-label="Selected range">{selected ? describe(selected.range) : ''}</div>
   </>
 }
