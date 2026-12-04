@@ -42,7 +42,7 @@ export async function ownerClient(signer: Signer): Promise<DeriveClient> {
   return client
 }
 
-type Manager = { manager_id: number; instruments: string[]; collaterals: { name: string; erc20: { underlying_erc20: string } }[] }
+type Manager = { manager_id: number; instruments: string[]; collaterals: { name: string; min_deposit_usd?: string; erc20: { decimals: number; underlying_erc20: string } }[] }
 /** Derive keeps markets in groups (BTC and ETH together, HYPE apart, and so on). An account trades one group. */
 async function managerFor(client: DeriveClient, asset: string): Promise<Manager> {
   const universes = await call<{ managers: (Manager & { margin_type: string })[] }[]>(client, 'public/get_risk_universes', {})
@@ -64,13 +64,14 @@ export async function accountFor(client: DeriveClient, owner: string, asset: str
 }
 
 /** Where to send USDC for this asset's account: into it, or (with no account yet) to open it. Needs no login. */
-export async function depositAddress(owner: string, asset: string, subaccountId?: number): Promise<{ address: string; token: string }> {
+export async function depositAddress(owner: string, asset: string, subaccountId?: number): Promise<{ address: string; token: string; decimals: number; least: number }> {
   const client = new DeriveClient({ network: NETWORK })
   await client.connect()
   const manager = await managerFor(client, asset)
   const registered = await client.deposits.depositAddress.register(subaccountId != null ? { wallet: owner, subaccountId } : { wallet: owner, managerId: manager.manager_id })
   // The exchange's own answer for which USDC it takes, not the SDK's bundled address.
-  return { address: (registered as { deposit_address: string }).deposit_address, token: manager.collaterals.find(item => item.name === 'USDC')!.erc20.underlying_erc20 }
+  const usdc = manager.collaterals.find(item => item.name === 'USDC')!
+  return { address: (registered as { deposit_address: string }).deposit_address, token: usdc.erc20.underlying_erc20, decimals: usdc.erc20.decimals, least: Number(usdc.min_deposit_usd) || 0 }
 }
 
 const stored = (owner: string) => `opine:key:${NETWORK}:${owner.toLowerCase()}`
