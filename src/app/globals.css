@@ -50,7 +50,9 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .pick-menu a:hover, .pick-menu a:focus-visible { background: var(--sunk); outline: none; }
 .pick-menu a:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 .pick-menu a[aria-current] { background: var(--ink); color: var(--surface); }
+/* One column is capped so the chart does not stretch flat; with the trade beside it the page's full width is used. */
 .market { max-width: 1100px; }
+@media (min-width: 1000px) { .market:has(.chart-layout[data-side]) { max-width: none; } }
 /* The status line sits directly under the question. */
 .facts { font-size: 14px; margin: -10px 0 22px; color: var(--muted); }
 .facts strong { color: var(--ink); font-weight: 650; }
@@ -90,7 +92,7 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .chart-tools .hint { margin: 0; }
 /* Wide screens: the chart on the left, the trade in a column on its right. Narrow ones: one under the other. */
 @media (min-width: 1000px) {
-  .chart-layout[data-side] { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 32px; align-items: start; }
+  .chart-layout[data-side] { display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 32%, 440px); gap: 32px; align-items: start; }
   .chart-layout[data-side] .trade { margin-top: 0; }
   .chart-layout[data-side] .trade-view { max-width: none; }
 }
@@ -120,6 +122,7 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .trade-view { max-width: 560px; margin-top: 16px; padding: 14px 16px 12px; border: 1px solid var(--ink); background: var(--surface); }
 .trade-stats { display: flex; justify-content: space-between; gap: 16px; margin: 0 0 8px; font-size: 13px; color: var(--muted); }
 .trade-stats div:nth-child(2) { text-align: center; } .trade-stats div:last-child { text-align: right; }
+.trade-stats dt { white-space: nowrap; }
 .trade-stats dd { margin: 2px 0 0; font-size: 16px; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; }
 .trade-stats .profit { color: var(--win); } .trade-stats .loss { color: var(--lose); }
 .trade-chart { width: 100%; height: auto; display: block; }
