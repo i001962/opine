@@ -15,7 +15,7 @@ type Step = { kind: 'idle' } | { kind: 'busy'; text: string } | { kind: 'done' |
   | { kind: 'deposit'; address: string; token: string; decimals: number; least: number; have: number }
 
 /** The button that sends the prepared orders from the person's own wallet and Derive account, and what happens after. */
-export function Execute({ label, note, asset, mode, legs, needs, ceiling, tick, onEngaged }: {
+export function Execute({ label, note, asset, mode, legs, needs, ceiling, tick, onEngaged, snapshot, onDone }: {
   label: string
   note?: ReactNode
   asset: string
@@ -28,6 +28,9 @@ export function Execute({ label, note, asset, mode, legs, needs, ceiling, tick, 
   tick: number
   /** Told while a sign-in, a deposit or an order is under way, so the panel keeps this button in place meanwhile. */
   onEngaged?: (engaged: boolean) => void
+  /** A change to a held position: the amounts held that the orders were worked out from, by option. Checked again before sending. */
+  snapshot?: Record<string, number>
+  onDone?: () => void
 }) {
   const [step, setStep] = useState<Step>({ kind: 'idle' })
   const [adding, setAdding] = useState('')
@@ -45,10 +48,17 @@ export function Execute({ label, note, asset, mode, legs, needs, ceiling, tick, 
       const link = await client(session).catch(error => { if (lib.errorCode(error) !== lib.NO_ACCOUNT) throw error })
       const account = link ? await lib.accountFor(link, signer.address, asset) : null
       if (!link || !account || account.usdc < needs) return setStep({ kind: 'deposit', ...await lib.depositAddress(signer.address, asset, account?.subaccountId), have: account?.usdc ?? 0 })
+      if (snapshot) {
+        // The orders are the difference from what was held. If that changed since (another tab, a fill), they would build something else.
+        const now = new Map((await lib.holdings(link, signer.address)).find(item => item.subaccountId === account.subaccountId)?.positions.filter(leg => leg.instrument.startsWith(`${asset}-${legs[0].instrument.split('-')[1]}-`)).map(leg => [leg.instrument, leg.amount]))
+        if (now.size !== Object.keys(snapshot).length || Object.entries(snapshot).some(([name, count]) => now.get(name) !== count)) { onDone?.(); return setStep({ kind: 'error', text: 'Your position changed. Try again.' }) }
+      }
       if (mode === 'take') {
         busy('Asking market makers for a price')
         const result = await lib.take(link, account.subaccountId, legs, ceiling)
-        setStep(result.filled ? { kind: 'done', held: true, text: `Done. You paid ${dollars(result.cost + result.fee)}.` } : { kind: 'error', text: `Nothing was traded. ${result.why}` })
+        if (result.filled) onDone?.()
+        const paid = result.filled ? result.cost + result.fee : 0
+        setStep(result.filled ? { kind: 'done', held: true, text: paid >= 0 ? `Done. You paid ${dollars(paid)}.` : `Done. You got ${dollars(-paid)} back.` } : { kind: 'error', text: `Nothing was traded. ${result.why}` })
       } else {
         // Orders cannot outlast the trading key. If it would cut them short of settlement and is not fresh, the wallet renews it first.
         const settle = Math.max(...legs.map(leg => lib.settles(leg.instrument)))

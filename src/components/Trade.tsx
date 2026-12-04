@@ -20,7 +20,11 @@ const REFUSALS: Record<Refusal['refused'], string> = {
  * The trade behind a drawn shape: the amount, take or rest, what the prepared orders win or lose at each price, the
  * orders themselves, and the button that would send them. Drawn on the chart's own price axis.
  */
-export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMode, tick, x, width, left, right, low, high, now }: {
+export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMode, tick, x, width, left, right, low, high, now, changing, snapshot, onTraded }: {
+  /** The person already holds a position here: the orders are the difference, and the numbers are the whole position's. */
+  changing?: boolean
+  snapshot?: Record<string, number>
+  onTraded?: () => void
   /** Null until a shape has been drawn: the form is there from the start, with nothing to send yet. */
   prepared: Prepared | Refusal | null
   /** Take: what the held orders would cost on the book this second; null when the book cannot fill them. */
@@ -49,12 +53,12 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
   const [probe, setProbe] = useState<number | null>(null)
   const ready = prepared && 'legs' in prepared ? prepared : null
   // A Take is sent with this ceiling on its total cost: the quote plus the allowed slip. The loss cannot pass it.
-  const limit = ready ? ready.cost * (1 + SLIPPAGE) : 0
+  const limit = ready ? ready.cost + (ready.slip ?? ready.cost * SLIPPAGE) : 0
   const slip = mode === 'take' ? limit - (ready?.cost ?? 0) : 0
   return <section className="trade" aria-label="Your trade">
     <div className="trade-row trade-setup">
       <span className="trade-mode"><Pick label="How to trade" value={mode} onPick={next => { setPressed(false); onMode(next as 'take' | 'rest') }}
-        options={[{ value: 'take', text: 'Take' }, { value: 'rest', text: 'Rest' }]} /></span>
+        options={changing ? [{ value: 'take', text: 'Take' }] : [{ value: 'take', text: 'Take' }, { value: 'rest', text: 'Rest' }]} /></span>
       <label><span className="trade-amount">$<input aria-label="Amount in dollars" type="number" inputMode="decimal" min="1" step="1" value={amount} style={{ width: `${Math.max(2, amount.length) + .4}ch` }} onChange={event => { setPressed(false); onAmount(event.target.value) }} /></span></label>
       <span>{mode === 'take' ? 'now' : 'on the book'}</span>
       <span className="hint">{mode === 'take' ? 'Fills at the book\'s prices when you press, within your limit.' : 'Posts your own prices. You pay if someone sells to you.'}</span>
@@ -73,11 +77,11 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
     {prepared && !ready && <p className="trade-refused" role="status">{REFUSALS[(prepared as Refusal).refused]} <button type="button" className="quiet" onClick={onRequote}>Try again</button></p>}
     {ready && (() => {
       // Straight between strikes, so these prices are every corner of the line.
-      const prices = [low, ...new Set(ready.legs.map(leg => leg.option.strike).filter(strike => strike > low && strike < high).sort((a, b) => a - b)), high]
+      const prices = [low, ...new Set((ready.strikes ?? ready.legs.map(leg => leg.option.strike)).filter(strike => strike > low && strike < high).sort((a, b) => a - b)), high]
       const values = prices.map(ready.pnl)
       const PANEL = 150, top = 12, bottom = PANEL - 12
       // A long shot's profit is cut off at eight times the cost, so the loss stays visible.
-      const ceiling = Math.max(1, Math.min(Math.max(...values), ready.cost * 8)), floor = Math.min(0, ...values)
+      const ceiling = Math.max(1, Math.min(Math.max(...values), Math.max(ready.cost, ready.maxLoss) * 8)), floor = Math.min(0, ...values)
       const y = (value: number) => Math.round((top + (ceiling - Math.min(ceiling, value)) / (ceiling - floor) * (bottom - top)) * 100) / 100
       const line = prices.map((price, index) => `${x(price)},${y(values[index])}`).join(' ')
       const area = `${x(low)},${y(0)} ${line} ${x(high)},${y(0)}`
@@ -125,6 +129,7 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
         <p className="trade-where" aria-live="off">{probe === null ? <>Profit if it ends <b>{regions || 'nowhere'}</b></>
           : <>At {formatPrice(probe)} you {ready.pnl(probe) >= 0 ? 'make' : 'lose'} <b className={ready.pnl(probe) >= 0 ? 'profit' : 'loss'}>{round(Math.abs(ready.pnl(probe)))}</b></>}</p>
         </div>
+        {ready.legs.length === 0 ? <div className="trade-row trade-idle"><button type="button" disabled>Change now</button></div> : <>
         <details className="trade-orders">
           <summary>{ready.legs.length} order{ready.legs.length === 1 ? '' : 's'}, {dollars(ready.fees)} in fees</summary>
           <table>
@@ -144,8 +149,9 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
           </>}
         </div> : engaged || (live != null && live <= limit) ? <div className="trade-row">
           {/* One price: what these orders cost this second. The line under it is the promise that goes with it. */}
-          {TRADING ? <Execute key={mode} label={`Take now for ${dollars(live ?? ready.cost)}`} asset={asset} mode="take" legs={sendingLegs} needs={limit} ceiling={limit} tick={tick} onEngaged={setEngaged}
-            note={<span className="trade-live">The price moves with the market. You never pay more than <b>{dollars(limit)}</b>.</span>} /> : <>
+          {TRADING ? <Execute key={mode} label={!changing ? `Take now for ${dollars(live ?? ready.cost)}` : (live ?? ready.cost) >= 0 ? `Change now for ${dollars(live ?? ready.cost)}` : `Change now and get ${dollars(-(live ?? ready.cost))}`}
+            asset={asset} mode="take" legs={sendingLegs} needs={Math.max(0, limit)} ceiling={limit} tick={tick} onEngaged={setEngaged} snapshot={changing ? snapshot : undefined} onDone={onTraded}
+            note={<span className="trade-live">The price moves with the market. {limit >= 0 ? <>You never pay more than <b>{dollars(limit)}</b>.</> : <>You never get less than <b>{dollars(-limit)}</b>.</>}</span>} /> : <>
             <button type="button" onClick={() => setPressed(true)}>Take now for {dollars(live ?? ready.cost)}</button>
             <span className="trade-live" role={pressed ? 'status' : undefined}>{pressed ? 'Trading is not connected yet. Nothing was sent.' : <>The price moves with the market. You never pay more than <b>{dollars(limit)}</b>.</>}</span>
           </>}
@@ -153,6 +159,7 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
           <button type="button" className="quiet" onClick={() => { setPressed(false); onRequote() }}>Update prices</button>
           <span role="status">{live == null ? 'The book has thinned out under these orders.' : `The book moved past your ${dollars(limit)} limit.`}</span>
         </div>}
+        </>}
       </>
     })()}
   </section>

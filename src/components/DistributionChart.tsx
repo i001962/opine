@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Coefficients } from '@/domain/distribution'
-import { costNow, prepare, restLimit, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type Prepared, type Refusal, type Specs } from '@/domain/orders'
+import { change, costNow, holding, prepare, restLimit, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type HeldLeg, type Prepared, type Refusal, type Specs } from '@/domain/orders'
 import { densityLine, formatPrice, lean, middleSlope, movedShareAtOrAbove, peak as sharpened, plotOf, tilt, priceCurve, reshape, type RangeBin, chanceEitherSide, formatChance } from '@/domain/ranges'
 
 import { Trade } from './Trade'
@@ -28,6 +28,10 @@ type Props = {
   specs?: Specs
   /** Shares per range if these options' best bids stood at these vols. */
   reprice?: (bids: Record<string, number>) => number[] | null
+  /** What the person already holds on this asset and date, and the curve read back from it. Drawing away from that curve changes the position. */
+  held?: HeldLeg[] | null
+  base?: Coefficients | null
+  onTraded?: () => void
   /** The expiry's forward price and the years left to it. */
   forward?: number
   years?: number
@@ -42,7 +46,7 @@ export function DistributionChart(props: Props) {
   return <Chart {...props} {...held} onShaping={on => setHeld(on ? { ranges: props.ranges, shares: props.shares, now: props.now, band: props.band } : null)} />
 }
 
-function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, forward, years, onShaping, children }: Props & { onShaping: (on: boolean) => void }) {
+function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, forward, years, held: holdings, base, onTraded, onShaping, children }: Props & { onShaping: (on: boolean) => void }) {
   const drag = useRef<{ x: number; y: number; width: number; moved: boolean; armed: boolean; timer?: ReturnType<typeof setTimeout>; from: Coefficients; median: number; grab: 'body' | 'left' | 'right'; at: number } | null>(null)
   // A finger must rest on the chart for a moment before it shapes the curve, so a swipe still scrolls the page.
   const HOLD_MS = 180
@@ -106,7 +110,19 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
   }) : []
   // How much the user puts behind their shape: the most they can lose.
   const [amount, setAmount] = useState('100')
-  const [mode, setMode] = useState<'take' | 'rest'>('take')
+  const [chosen, setMode] = useState<'take' | 'rest'>('take')
+  // A held position is changed by trading the difference now: selling part of it cannot wait on the book as a buy can.
+  const changing = !!holdings?.length, mode = changing ? 'take' : chosen
+  const holdKey = holdings?.map(leg => `${leg.option.name}:${leg.amount}`).join() ?? ''
+  // The amount starts at what the position can lose as it stands, so leaving it alone asks for nothing more.
+  const [sizedFor, setSizedFor] = useState('')
+  if (sizedFor !== holdKey) {
+    setSizedFor(holdKey)
+    const stands = holdings?.length ? holding(holdings) : null
+    if (stands) setAmount(String(Math.max(1, Math.ceil(stands.maxLoss))))
+  }
+  // Until the curve is moved off the one read from the position, the panel shows the position as it stands.
+  const standing = changing && mine === (base ?? null) ? holding(holdings!) : null
   // The trade is a quote, held still while the book ticks under it: it is prepared again when the shape, the amount
   // or the mode changes, every ten seconds, or when the user asks. Live prices show beside the button, not in the orders.
   const [asked, setAsked] = useState(0)
@@ -117,14 +133,16 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
     const again = setInterval(() => setAsked(count => count + 1), 10_000)
     return () => clearInterval(again)
   }, [editing, mine, amount, mode])
-  const key = mine && market && own?.shares && book && specs && now ? `${mine.join()}|${amount}|${mode}|${asked}` : ''
+  const key = mine && market && own?.shares && book && specs && now ? `${mine.join()}|${amount}|${mode}|${asked}|${holdKey}` : ''
   const [trade, setTrade] = useState<{ key: string; prepared: Prepared | Refusal; after: number[] | null } | null>(null)
   if ((trade?.key ?? '') !== key && !(shaping && trade)) {
     if (!key || !mine || !market || !own?.shares || !book || !specs || !now) setTrade(null)
     else {
       const user = priceCurve(mine)
       // A Take is sized a little under the amount, so the book can move against it before the press and still fit.
-      const prepared = prepare({ knots: targetAtStrikes(ranges, shares, own.shares), book, specs, spot: now, amount: Number(amount) / (mode === 'take' ? 1 + SLIPPAGE : 1), mode, limit: option => restLimit(option, user, market, specs.tick) })
+      const knots = targetAtStrikes(ranges, shares, own.shares)
+      const prepared = changing ? change({ knots, book, specs, spot: now, amount: Number(amount), held: holdings! })
+        : prepare({ knots, book, specs, spot: now, amount: Number(amount) / (mode === 'take' ? 1 + SLIPPAGE : 1), mode, limit: option => restLimit(option, user, market, specs.tick) })
       // Resting buys become the best bids, which is how they move the shape everyone sees. If any bid's vol cannot be
       // found, the moved shape is withheld.
       const bids = mode === 'rest' && 'legs' in prepared && forward && years ? prepared.legs.map(leg => [leg.option.name, volAtPrice(leg.option, leg.price, forward, years)] as const) : []
@@ -303,9 +321,9 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
     </div>
     {/* The column stays when a live read leaves the market without a curve: a vanished panel explains nothing. */}
     {onMine && <div className="chart-side">
-      <h2>Make your move</h2>
+      <h2>{changing ? 'Change your position' : 'Make your move'}</h2>
       <p className="hint">{shape ? <><span className="touch-only">Hold and drag</span><span className="mouse-only">Drag</span> on the chart</> : 'These prices are too uneven to draw a shape on.'}</p>
-      {shape && <Trade prepared={mine && trade ? trade.prepared : null} live={live} onRequote={() => setAsked(asked + 1)} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
+      {shape && <Trade changing={changing} snapshot={changing ? Object.fromEntries(holdings!.map(leg => [leg.option.name, leg.amount])) : undefined} onTraded={onTraded} prepared={standing ?? (mine && trade ? trade.prepared : null)} live={live} onRequote={() => setAsked(asked + 1)} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
       tick={specs?.tick ?? .01} x={x} width={width} left={LEFT} right={RIGHT} low={low} high={high} now={now} />}
     </div>}
   </div>

@@ -145,7 +145,7 @@ export function peak(fit: Coefficients, times: number): Coefficients {
 }
 
 /** The coefficients behind `curveFromShares`. */
-export function fitShares(ranges: readonly RangeBin[], shares: readonly number[]): Coefficients | null {
+export function fitShares(ranges: readonly RangeBin[], shares: readonly number[], loosest = LOOSEST_CURVE): Coefficients | null {
   const total = shares.reduce((sum, share) => sum + share, 0)
   const edges = rangeEdges(ranges)
   if (!(total > 0) || edges.some(edge => !(edge > 0))) return null
@@ -154,7 +154,7 @@ export function fitShares(ranges: readonly RangeBin[], shares: readonly number[]
   // Weight each edge by the bars beside it, so the busy middle is matched and the empty tails cannot pull it flat.
   const slope = (index: number) => index < 0 || index >= edges.length - 1 ? 0 : (p[index + 1] - p[index]) / (logs[index + 1] - logs[index])
   const fit = fitMetalog(logs.map((value, index) => ({ p: p[index], value, weight: (slope(index - 1) + slope(index)) / 2 })))
-  return fit && curveGap(ranges, shares, fit) <= LOOSEST_CURVE ? fit : null
+  return fit && curveGap(ranges, shares, fit) <= loosest ? fit : null
 }
 
 /** The largest gap between a curve and the book's cumulative share at any range edge. */

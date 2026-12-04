@@ -136,3 +136,13 @@ Nothing is signed or sent. The page turns the drawn shape and the amount into th
 - [x] Hover on both charts reads the chance of ending below and above the pointed price (`chanceEitherSide` in `src/domain/ranges.ts`); tagline "What do we think?".
 - [ ] Fee 2.5% (jango), needs our Derive referral code
 - [ ] jango: real wallet on testnet at port 3022, then one small mainnet trade before the flag goes on
+
+## Change a held position from the chart (2026-12-04)
+
+- [x] Refactor: profit and loss summary shared (`outcome`), no behaviour change
+- [x] Domain: `sharesFromHeld` (curve read back from a position), `change` (trade only the difference, amount is the whole position's worst case), `holding`; tests
+- [x] Page: holdings read silently on the asset page, curve overlaid, panel "Change your position", Take only
+- [x] Execute re-reads holdings against the snapshot before sending
+- [x] Testnet walk in the page: ETH 18 Dec, 10 orders, filled, panel returned to the new position
+
+Review: the rebuilt curve's strength is a guess (`CONVICTION`), its shape is not. The fill paid back more than the book estimate ($31.31 against $11.60), since market makers quoted inside the book.

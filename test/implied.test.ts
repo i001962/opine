@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { costNow, decompose, prepare, SLIPPAGE, volAtPrice, type BookOption, type Knot } from '@/domain/orders'
+import { change, costNow, decompose, holding, prepare, sharesFromHeld, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type HeldLeg, type Knot } from '@/domain/orders'
 import { byOrderliness, impliedDistribution, normalCdf, sharesWithBids, type OptionQuote } from '@/domain/implied'
 import { CURVE_TOLERANCE, curveFromShares, curveGap, fitShares, LOOSEST_CURVE, lean, movedShareAtOrAbove, peak, tilt, priceCurve, rangeEdges, rangesFromBoundaries, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
 import { parseChain, parseExpiries } from '@/lib/derive-wire'
@@ -286,6 +286,43 @@ describe('prepared orders', () => {
     const taken = prepare({ knots: [{ strike: 1000, value: 0 }, { strike: 1100, value: 1 }], book: oneSided, specs, spot: 1000, amount: 100, mode: 'take' })
     if (!('legs' in taken)) throw new Error(taken.refused)
     expect(taken.legs.map(leg => leg.side)).toEqual(['buy', 'sell'])
+  })
+
+  it('changes a held position by trading only the difference, with the amount as the most the whole can lose', () => {
+    const taken = prepare({ knots: bump, book, specs, spot: 1000, amount: 500, mode: 'take' })
+    if (!('legs' in taken)) throw new Error('no trade')
+    const held: HeldLeg[] = taken.legs.map(leg => ({ option: leg.option, amount: (leg.side === 'buy' ? 1 : -1) * leg.amount, paid: leg.price + (leg.side === 'buy' ? 1 : -1) * leg.fee / leg.amount }))
+    // As it stands it can lose what it cost, and no more.
+    const now = holding(held)!
+    expect(now.maxLoss).toBeCloseTo(taken.maxLoss, 6)
+    expect(now.legs).toEqual([])
+    // The same view moved up a strike: some of what is held is sold, some bought, and the whole stays inside the amount.
+    const moved = bump.map((knot, index) => ({ strike: knot.strike, value: bump[Math.max(0, index - 1)].value }))
+    const changed = change({ knots: moved, book, specs, spot: 1000, amount: 600, held })
+    if (!('legs' in changed)) throw new Error(`refused: ${changed.refused}`)
+    expect(changed.legs.some(leg => leg.side === 'sell')).toBe(true)
+    expect(changed.maxLoss + changed.slip!).toBeLessThanOrEqual(600 + 1e-9)
+    // The loss counted is the whole position's: what was paid before, plus this change, less the least it can pay.
+    const basis = held.reduce((sum, leg) => sum + leg.amount * leg.paid, 0)
+    const stands = new Map(held.map(leg => [leg.option.name, { option: leg.option, amount: leg.amount }]))
+    for (const leg of changed.legs) stands.set(leg.option.name, { option: leg.option, amount: (stands.get(leg.option.name)?.amount ?? 0) + (leg.side === 'buy' ? 1 : -1) * leg.amount })
+    const pays = (price: number) => [...stands.values()].reduce((sum, leg) => sum + leg.amount * Math.max(0, leg.option.type === 'C' ? price - leg.option.strike : leg.option.strike - price), 0)
+    for (const price of [0, 900, 1000, 1100, 1250, 5000]) expect(changed.pnl(price)).toBeCloseTo(pays(price) - basis - changed.cost, 6)
+    // Too little to cover what is already lost is refused, not stretched.
+    expect(change({ knots: moved, book, specs, spot: 1000, amount: 1, held })).toEqual({ refused: 'small' })
+  })
+
+  it('reads a held position back as a view that asks for about the same position', () => {
+    const ranges = rangesFromBoundaries(strikes), market = ranges.map(() => 1 / ranges.length)
+    const taken = prepare({ knots: bump, book, specs, spot: 1000, amount: 500, mode: 'take' })
+    if (!('legs' in taken)) throw new Error('no trade')
+    const held: HeldLeg[] = taken.legs.map(leg => ({ option: leg.option, amount: (leg.side === 'buy' ? 1 : -1) * leg.amount, paid: leg.price }))
+    const view = sharesFromHeld(ranges, market, held)!
+    expect(view.reduce((sum, share) => sum + share, 0)).toBeCloseTo(1, 9)
+    expect(view.every(share => share > 0)).toBe(true)
+    // The view favours the strike the position pays most at.
+    const again = targetAtStrikes(ranges, market, view), best = (knots: readonly Knot[]) => knots.reduce((top, knot) => knot.value > top.value ? knot : top).strike
+    expect(best(again)).toBe(best(bump))
   })
 
   it('finds a break-even far past the last strike', () => {

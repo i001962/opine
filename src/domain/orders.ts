@@ -32,6 +32,10 @@ export type Prepared = {
   maxProfit: number
   /** Profit or loss at expiry, after cost, if every leg fills. */
   pnl: (price: number) => number
+  /** A change to a held position: how far its price may slip before it is not sent. A new trade slips by SLIPPAGE of its cost. */
+  slip?: number
+  /** A change to a held position: every strike held afterwards, which is where the profit line bends. */
+  strikes?: number[]
   /** Where it ends in profit; null is an open end (down to zero, or up without limit). */
   regions: { from: number | null; to: number | null }[]
 }
@@ -273,4 +277,88 @@ export function prepare({ knots, book, specs, spot, amount, mode, limit }: {
     return { legs, premium, fees, cost, ...end }
   }
   return { refused: 'unpriced' }
+}
+
+/** An option the person already holds: how many (sold is negative) and what each cost them, fees included. */
+export type HeldLeg = { option: BookOption; amount: number; paid: number }
+const basisOf = (held: readonly HeldLeg[]) => held.reduce((sum, leg) => sum + leg.amount * leg.paid, 0)
+const strikesOf = (held: readonly { option: BookOption }[]) => [...new Set(held.map(leg => leg.option.strike))].sort((a, b) => a - b)
+
+/** A held position as it stands, with nothing to trade: what it can still lose and make, counting what was paid for it. */
+export function holding(held: readonly HeldLeg[]): Prepared | null {
+  const end = outcome(held, basisOf(held))
+  return end && { legs: [], premium: 0, fees: 0, cost: 0, strikes: strikesOf(held), ...end }
+}
+
+// ponytail: a position does not say how strongly its owner disagrees with the market, only where. Half way between the
+// market and the most one-sided view that would hold this position is the reading used; the shape is right, its
+// strength is a guess.
+const CONVICTION = .5
+
+/**
+ * The view a held position stands for, as a share per range: the market's own, leaned toward where the position pays.
+ * This runs `targetAtStrikes` backwards, so drawing the result again asks for about the same position. Null when the
+ * position pays nothing anywhere on the listed strikes.
+ */
+export function sharesFromHeld(ranges: readonly RangeBin[], market: readonly number[], held: readonly HeldLeg[]): number[] | null {
+  const edges = rangeEdges(ranges)
+  const pays = edges.map(price => held.reduce((sum, leg) => sum + leg.amount * intrinsic(leg.option.type, leg.option.strike, price), 0))
+  const least = Math.min(...pays)
+  // A range pays about the average of its two edges; an open tail, what its one edge pays.
+  const inRange = market.map((_, index) => ((pays[index - 1] ?? pays[index]) + (pays[index] ?? pays[index - 1])) / 2 - least)
+  const expected = market.reduce((sum, share, index) => sum + share * inRange[index], 0)
+  if (!(expected > 1e-12)) return null
+  return market.map((share, index) => share * (1 - CONVICTION + CONVICTION * inRange[index] / expected))
+}
+
+/**
+ * The orders that turn a held position into the one the knots ask for, with `amount` as the most the whole position can
+ * lose, counting what was already paid. Only the difference is traded, now: buys at the ask, sells at the bid. The
+ * profit, the worst case and the cost are those of the position as it will stand, not of the difference alone.
+ */
+export function change({ knots, book, specs, spot, amount, held }: {
+  knots: readonly Knot[]
+  book: readonly BookOption[]
+  specs: Specs
+  spot: number
+  amount: number
+  held: readonly HeldLeg[]
+}): Prepared | Refusal {
+  if (!(amount > 0) || !Number.isFinite(amount)) return { refused: 'small' }
+  const basis = basisOf(held)
+  // What is already spent and not recoverable is the first guess at how much of the amount is left to build with.
+  const worth = held.reduce((sum, leg) => sum + leg.amount * (leg.amount > 0 ? leg.option.bid : leg.option.ask), 0)
+  let budget = amount - basis + worth
+  const perContract = (price: number) => Math.min(specs.takerRate * spot, specs.feeCap * price)
+  for (let guard = 0; guard < 80; guard++) {
+    if (!(budget > 0)) return { refused: 'small' }
+    const target = prepare({ knots, book, specs, spot, amount: budget, mode: 'take' })
+    if (!('legs' in target)) return target
+    const wanted = new Map(target.legs.map(leg => [leg.option.name, signed(leg)]))
+    const have = new Map(held.map(leg => [leg.option.name, leg.amount]))
+    const legs: Leg[] = []
+    const after = new Map(have)
+    for (const name of new Set([...wanted.keys(), ...have.keys()])) {
+      const option = book.find(item => item.name === name) ?? held.find(leg => leg.option.name === name)!.option
+      const count = Math.round(((wanted.get(name) ?? 0) - (have.get(name) ?? 0)) / specs.step)
+      const size = Number((Math.abs(count) * specs.step).toFixed(8)), side = count > 0 ? 'buy' as const : 'sell' as const
+      const price = side === 'buy' ? option.ask : option.bid
+      // A difference too small for Derive to take, or with nobody to trade it against, is left as it is: what is shown
+      // is the position that results, not the one aimed at.
+      if (size < specs.minimum - 1e-9 || !(price >= specs.tick)) continue
+      legs.push({ option, side, amount: size, price, fee: specs.baseFee + size * perContract(price), thin: size > (side === 'buy' ? option.askSize : option.bidSize) })
+      after.set(name, Number(((have.get(name) ?? 0) + count * specs.step).toFixed(8)))
+    }
+    if (!legs.length) return { refused: 'agrees' }
+    const premium = legs.reduce((sum, leg) => sum + signed(leg) * leg.price, 0)
+    const fees = legs.reduce((sum, leg) => sum + leg.fee, 0)
+    const cost = premium + fees
+    const stands = [...after].filter(([, count]) => Math.abs(count) > 1e-9).map(([name, count]) => ({ option: legs.find(leg => leg.option.name === name)?.option ?? held.find(leg => leg.option.name === name)!.option, amount: count }))
+    const end = outcome(stands, basis + cost)
+    if (!end) return { refused: 'unpriced' }
+    const slip = SLIPPAGE * legs.reduce((sum, leg) => sum + leg.amount * leg.price, 0)
+    if (end.maxLoss + slip > amount + 1e-9) { budget *= .96; continue }
+    return { legs, premium, fees, cost, slip, strikes: strikesOf(stands), ...end }
+  }
+  return { refused: 'small' }
 }

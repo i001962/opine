@@ -1,12 +1,14 @@
 'use client'
 
 import { Pick } from './Pick'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Coefficients } from '@/domain/distribution'
 import { impliedDistribution, sharesWithBids } from '@/domain/implied'
-import type { Specs } from '@/domain/orders'
-import { formatPrice, rangeEdges } from '@/domain/ranges'
-import { DERIVE_WS, fullDay, parseChain, tickerChannel, type Expiry, type Tickers } from '@/lib/derive-wire'
+import { sharesFromHeld, type HeldLeg, type Specs } from '@/domain/orders'
+import { fitShares, formatPrice, rangeEdges } from '@/domain/ranges'
+import type { Position } from '@/lib/account'
+import { client, current, restore, watch } from '@/lib/session'
+import { DERIVE_WS, TRADING, fullDay, parseChain, tickerChannel, type Expiry, type Tickers } from '@/lib/derive-wire'
 import { DistributionChart } from './DistributionChart'
 
 const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -76,6 +78,41 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, specs,
   }, [tickers, expiry, edges])
   const problem = error ?? read?.failure
 
+  // What this wallet already holds on this asset and date, when this browser is connected. It never prompts.
+  const [positions, setPositions] = useState<Position[]>([])
+  const date = expiry?.date
+  const reload = useCallback(async () => {
+    try {
+      const session = current() ?? await restore()
+      if (!session || !date) return setPositions([])
+      const all = await session.lib.holdings(await client(session), session.signer.address)
+      setPositions(all.flatMap(account => account.positions).filter(leg => leg.instrument.startsWith(`${asset}-${date}-`)))
+    } catch { /* not connected, or Derive did not answer: the page works without it */ }
+  }, [asset, date])
+  useEffect(() => {
+    if (!TRADING) return
+    const first = setTimeout(reload, 0), again = setInterval(reload, 30_000), unwatch = watch(() => setPositions([]))
+    return () => { clearTimeout(first); clearInterval(again); unwatch() }
+  }, [reload])
+  const quotes = read?.chain?.quotes
+  const held = useMemo(() => {
+    const legs = positions.map(leg => ({ option: quotes?.find(option => option.name === leg.instrument), amount: leg.amount, paid: leg.paid }))
+    // An option held but not on the chart's book cannot be reasoned about, so the position is left to its own page.
+    return legs.length && legs.every(leg => leg.option) ? legs as HeldLeg[] : null
+  }, [positions, quotes])
+  // The curve read back from the position is where the person's own curve starts, and returns to. It is read again only
+  // when the position itself changes, not on every tick of the market.
+  const heldKey = held?.map(leg => `${leg.option.name}:${leg.amount}`).join() ?? ''
+  const [basedOn, setBasedOn] = useState('')
+  const [base, setBase] = useState<Coefficients | null>(null)
+  if (basedOn !== heldKey && read?.implied) {
+    setBasedOn(heldKey)
+    const view = held && sharesFromHeld(read.implied.ranges, read.implied.shares, held)
+    const next = view ? fitShares(read.implied.ranges, view, Infinity) : null
+    setBase(next)
+    setMine(next)
+  }
+
   return <>
     <h1>
       Where will{' '}
@@ -92,7 +129,7 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, specs,
         {/* A shape resting mostly on Derive's model, not on orders, is said up front; the rest waits in the details. */}
         {read.implied.quoted * 2 < read.implied.strikes && <strong> Thin book: {read.implied.quoted} of {read.implied.strikes} strikes have both a bid and an ask.</strong>}
       </p>
-      <DistributionChart ranges={read.implied.ranges} shares={read.implied.shares} now={read.chain.spot || undefined} band={read.band} mine={mine} onMine={setMine} book={read.chain.quotes} specs={specs} reprice={read.reprice} forward={read.chain.forward} years={read.chain.years}>
+      <DistributionChart ranges={read.implied.ranges} shares={read.implied.shares} now={read.chain.spot || undefined} band={read.band} mine={mine} onMine={next => setMine(next ?? base)} held={held} base={base} onTraded={() => setTimeout(reload, 3_000)} book={read.chain.quotes} specs={specs} reprice={read.reprice} forward={read.chain.forward} years={read.chain.years}>
       <details className="method">
         <summary>How it works</summary>
         <ul>
