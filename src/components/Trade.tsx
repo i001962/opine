@@ -76,9 +76,13 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
           <defs>
             <clipPath id={`${clip}a`}><rect x="0" y="0" width={width} height={y(0)} /></clipPath>
             <clipPath id={`${clip}b`}><rect x="0" y={y(0)} width={width} height={PANEL - y(0)} /></clipPath>
+            {/* The big chart's printed dots, twice the size because this drawing is shown at about half scale. */}
+            {(['win', 'lose'] as const).map(tone => <pattern key={tone} id={`${clip}${tone}`} className={tone} width="14" height="14" patternUnits="userSpaceOnUse">
+              <circle cx="4" cy="4" r="3.4" /><circle cx="11" cy="10" r="3" /><circle cx="10" cy="3" r="1.8" />
+            </pattern>)}
           </defs>
-          <polygon className="profit" points={area} clipPath={`url(#${clip}a)`} />
-          <polygon className="loss" points={area} clipPath={`url(#${clip}b)`} />
+          <polygon fill={`url(#${clip}win)`} points={area} clipPath={`url(#${clip}a)`} />
+          <polygon fill={`url(#${clip}lose)`} points={area} clipPath={`url(#${clip}b)`} />
           <line className="trade-zero" x1={left} x2={width - right} y1={y(0)} y2={y(0)} />
           {now !== undefined && now > low && now < high && <line className="trade-now" x1={x(now)} x2={x(now)} y1={top} y2={bottom} />}
           <polyline className="trade-line" points={line} />
