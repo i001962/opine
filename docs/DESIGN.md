@@ -54,4 +54,20 @@ Observations that shape the engine:
 - The displayed vol at a strike is the mark held inside the best bid and ask. So an order moves the shape exactly when it puts the best bid above the current estimate or the best ask below it: a resting order does this at no cost until someone fills it, bounded by the margin it locks; a taker order does it by consuming quotes and pays the spread and fees. "Most movement per dollar" is a search over which strikes to requote and by how much.
 - The resulting shape is predicted by re-running `implied.ts` on the book with our orders added. Resting orders need only the top of book already read; taker orders need depth (`orderbook.<instrument>` on the socket).
 
-Decisions that belong to jango before step 2 is planned: whose Derive account trades (the user's own wallet with a session key, or a house account), resting orders versus taker orders versus both, and the budget control (premium paid, or margin locked).
+### Decided by jango, 2026-12-04
+
+- The engine's objective is the **best bet**: maximise expected payout under the user's shape within a loss cap, never trading past the user's own belief. Shape movement is the consequence, not the target.
+- The user chooses to **take** (execute now) or **rest** (post orders) per submission, and how much money to put behind the change.
+- Account and execution details come later.
+
+### Proposed, not yet confirmed
+
+- Belief is a centre plus a band: centre is the mark held inside bid and ask (as built), and the narrowest and widest shapes the book's bids and asks allow are drawn as a ribbon. To verify first: how Derive builds its marks.
+- The amount is the most the user can lose; the engine builds only positions whose worst case at expiry stays within it.
+
+### Execution paths (from Derive's published API spec, not exercised with an account)
+
+- **Book orders** (`private/order`): one instrument each, so the legs of a position fill independently. They consume or add public quotes, so they move the displayed shape.
+- **RFQ** (`private/send_rfq`, `private/rfq_get_best_quote`, `private/execute_quote`): the taker sends the whole multi-leg position, makers answer with one price, and accepting a quote settles every leg atomically. `enable_taker_protection` rejects the quote when the book would fill the same legs cheaper. An RFQ trade does not touch the public book, so it does not move the displayed shape by itself, and accepting a quote needs the taker's signature at that moment.
+
+Still open: whose Derive account trades (the user's own wallet with a session key, or a house account).
