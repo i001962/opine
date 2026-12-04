@@ -93,18 +93,19 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, specs,
         {/* A shape resting mostly on Derive's model, not on orders, is said up front; the rest waits in the details. */}
         {read.implied.quoted * 2 < read.implied.strikes && <strong> Thin book: {read.implied.quoted} of {read.implied.strikes} strikes have both a bid and an ask.</strong>}
       </p>
-      <DistributionChart ranges={read.implied.ranges} shares={read.implied.shares} now={read.chain.spot || undefined} band={read.band} mine={mine} onMine={setMine} book={read.chain.quotes} specs={specs} reprice={read.reprice} forward={read.chain.forward} years={read.chain.years} />
+      <DistributionChart ranges={read.implied.ranges} shares={read.implied.shares} now={read.chain.spot || undefined} band={read.band} mine={mine} onMine={setMine} book={read.chain.quotes} specs={specs} reprice={read.reprice} forward={read.chain.forward} years={read.chain.years}>
       <details className="method">
-        <summary>How to read this</summary>
+        <summary>How it works</summary>
         <ul>
-          <li>The chart is what option prices on Derive say the odds are. It is the market&apos;s bet, not a forecast.</li>
+          <li>These are the odds that option prices on <a href="https://derive.xyz" target="_blank" rel="noreferrer">Derive</a> imply, not a forecast.</li>
           <li>Each bar is a price range. The taller the bar, the more likely the market thinks it is.</li>
-          <li>{read.implied.quoted} of {read.implied.strikes} prices have both a buyer and a seller right now. The rest use Derive&apos;s own estimate.</li>
-          {read.band && <li>The grey band is how far the shape could sit between what buyers offer and what sellers ask.</li>}
+          <li>{read.implied.quoted} of {read.implied.strikes} prices have a buyer and a seller. The rest use Derive&apos;s estimate.</li>
+          {read.band && <li>The grey band is the gap between what buyers offer and sellers ask.</li>}
           {read.implied.repaired > 0 && <li>{read.implied.repaired} price{read.implied.repaired === 1 ? '' : 's'} disagreed with {read.implied.repaired === 1 ? 'its' : 'their'} neighbours and {read.implied.repaired === 1 ? 'was' : 'were'} smoothed.</li>}
           <li>The market&apos;s price for {asset} on that date is {formatPrice(read.chain.forward)}.</li>
         </ul>
       </details>
+      </DistributionChart>
     </section>}
   </>
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Coefficients } from '@/domain/distribution'
 import { costNow, prepare, restLimit, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type Prepared, type Refusal, type Specs } from '@/domain/orders'
 import { fitShares, formatPrice, lean, middleSlope, movedShareAtOrAbove, peak as sharpened, tilt, priceCurve, rangeEdges, reshape, type RangeBin } from '@/domain/ranges'
@@ -13,6 +13,8 @@ const TAIL_CHANCE = .005, TAIL_REACH = .25
 
 /** Metalog's PositionChart over prices: the market's share per range, a curve fitted through it, and the user's own curve. */
 type Props = {
+  /** Shown under the chart, in its own column. */
+  children?: ReactNode
   ranges: RangeBin[]
   /** Probability per range. */
   shares: number[]
@@ -42,7 +44,7 @@ export function DistributionChart(props: Props) {
   return <Chart {...props} {...held} onShaping={on => setHeld(on ? { ranges: props.ranges, shares: props.shares, now: props.now, band: props.band } : null)} />
 }
 
-function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, forward, years, onShaping }: Props & { onShaping: (on: boolean) => void }) {
+function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, forward, years, onShaping, children }: Props & { onShaping: (on: boolean) => void }) {
   const drag = useRef<{ x: number; y: number; width: number; moved: boolean; armed: boolean; timer?: ReturnType<typeof setTimeout>; from: Coefficients; median: number; grab: 'body' | 'left' | 'right'; at: number } | null>(null)
   // A finger must rest on the chart for a moment before it shapes the curve, so a swipe still scrolls the page.
   const HOLD_MS = 180
@@ -307,11 +309,13 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
       {bars.some(bar => bar.tail) && <span className="distribution-tail">Past the last strike</span>}
       {bands.length > 0 && <span className="distribution-band">Bid to ask</span>}
       {trade?.after && <span className="distribution-after">Market with your orders</span>}
-      {own && <span className="distribution-mine">You{onMine && <button type="button" onClick={() => onMine(null)}>Reset</button>}</span>}
+      {own && <span className="distribution-mine">You</span>}
       {/* A tail with no curve to shape it has no bar, so its share is stated here instead of dropped. */}
       {ranges.filter(range => (range.lower === null || range.upper === null) && !bars.some(bar => bar.range === range))
         .map(range => <span key={range.tierId}>{describe(range)}</span>)}
+      {own && onMine && <button type="button" className="distribution-reset" onClick={() => onMine(null)}>Reset</button>}
     </div>
+    {children}
     </div>
     {onMine && (fit || mine) && <div className="chart-side">
       {shape && !mine && <span className="hint"><span className="touch-only">Hold and drag</span><span className="mouse-only">Drag</span> the chart to draw your own shape.</span>}

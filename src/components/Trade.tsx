@@ -51,7 +51,7 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
         options={[{ value: 'take', text: 'Take' }, { value: 'rest', text: 'Rest' }]} /></span>
       <label><span className="trade-amount">$<input aria-label="Amount in dollars" type="number" inputMode="decimal" min="1" step="1" value={amount} style={{ width: `${Math.max(2, amount.length) + .4}ch` }} onChange={event => { setPressed(false); onAmount(event.target.value) }} /></span></label>
       <span>{mode === 'take' ? 'now' : 'on the book'}</span>
-      <span className="hint">{mode === 'take' ? 'Fills at the book\'s prices when you press, within your limit.' : 'Posts your own prices. You pay only if someone sells to you.'}</span>
+      <span className="hint">{mode === 'take' ? 'Fills at the book\'s prices when you press, within your limit.' : 'Posts your own prices. You pay if someone sells to you.'}</span>
     </div>
     {!ready && <p className="trade-refused" role="status">{REFUSALS[(prepared as Refusal).refused]} <button type="button" className="quiet" onClick={onRequote}>Try again</button></p>}
     {ready && (() => {
@@ -70,7 +70,6 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
         <div className="trade-view">
         <dl className="trade-stats">
           <div><dt>{mode === 'take' ? 'Max loss' : 'Max loss if all fill'}</dt><dd className="loss">{round(ready.maxLoss + slip)}</dd></div>
-          <div><dt>Profit if it ends</dt><dd>{regions || 'nowhere'}</dd></div>
           <div><dt>Max profit</dt><dd className="profit">{Number.isFinite(ready.maxProfit) ? round(ready.maxProfit) : 'No limit'}</dd></div>
         </dl>
         <svg className="trade-chart" viewBox={`0 0 ${width} ${PANEL}`} role="img"
@@ -89,16 +88,17 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
           {/* The loss is stated above; its label is drawn only where it has room under the zero line. */}
           {bottom - y(0) > 28 && <text x={left + 6} y={bottom - 5}>{round(floor)}</text>}
         </svg>
+        <p className="trade-where">Profit if it ends <b>{regions || 'nowhere'}</b></p>
         </div>
         <details className="trade-orders">
           <summary>{ready.legs.length} order{ready.legs.length === 1 ? '' : 's'}, {dollars(ready.fees)} in fees</summary>
           <table>
+            <thead><tr><th scope="col">Side</th><th scope="col">Option</th><th scope="col">Amount</th><th scope="col">Price</th></tr></thead>
             <tbody>{ready.legs.map(leg => <tr key={leg.option.name}>
-              <td>{leg.side === 'buy' ? 'Buy' : 'Sell'}</td>
-              <td>{leg.amount}</td>
+              <td className={leg.side}>{leg.side === 'buy' ? 'Buy' : 'Sell'}</td>
               <td>{formatPrice(leg.option.strike)} {leg.option.type === 'C' ? 'call' : 'put'}</td>
-              <td>at ${leg.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: Math.max(2, Math.ceil(-Math.log10(tick))) })}</td>
-              <td>{leg.thin ? 'More than the book shows at this price' : ''}</td>
+              <td>{leg.amount}{leg.thin && <small>More than the book shows</small>}</td>
+              <td>${leg.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: Math.max(2, Math.ceil(-Math.log10(tick))) })}</td>
             </tr>)}</tbody>
           </table>
         </details>
