@@ -75,8 +75,10 @@ public struct DistributionChartView: View {
     private var plot: Plot { plotOf(ranges, shares) }
 
     /// The tallest density the chart draws: the market curve, the user's
-    /// curve and the band.
-    private var peak: Double {
+    /// curve and the band. Named tallestDensity, not peak: a member
+    /// called peak would shadow the global peak(_:times:) curve
+    /// sharpener from Ranges.swift wherever this view calls it.
+    private var tallestDensity: Double {
         var tallest = plot.marketPeak
         if let mine {
             let line = densityLine(priceCurve(mine), low: plot.low, high: plot.high)
@@ -323,7 +325,7 @@ public struct DistributionChartView: View {
         let plotWidth = size.width - left - right
         let plotHeight = axisY - top
         let span = plot.high - plot.low
-        let tallest = peak
+        let tallest = tallestDensity
         guard span > 0, tallest > 0 else { return }
         func x(_ value: Double) -> CGFloat {
             left + CGFloat((value - plot.low) / span) * plotWidth

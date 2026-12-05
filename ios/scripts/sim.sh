@@ -36,6 +36,11 @@ BUNDLE=app.opine
 PBXPROJ=Opine.xcodeproj/project.pbxproj
 OUT=DerivedData.noindex
 LOG=$OUT/sim.log; mkdir -p "$OUT"
+# Fresh log every run: the build appends below, so without this the
+# failure report greps errors from earlier builds too — a fixed
+# error would keep showing up forever (that is how the Expiry
+# errors from the pre-fix build reappeared on 2026-12-04).
+: > "$LOG"
 fail() { grep -E 'error:|ERROR:|FailureReason' "$LOG" | sort -u | head -20 || true; echo "$1 failed. Log: $LOG" >&2; exit 1; }
 
 # 1. Pull, handling Xcode's local rewrite of project.pbxproj.
