@@ -53,7 +53,7 @@ export function DistributionChart(props: Props) {
 }
 
 function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, book, specs, reprice, forward, years, held: holdings, base, onTraded, onShaping, children }: Props & { onShaping: (on: boolean) => void }) {
-  const drag = useRef<{ x: number; y: number; width: number; moved: boolean; armed: boolean; timer?: ReturnType<typeof setTimeout>; from: Coefficients; median: number; grab: 'body' | 'left' | 'right'; at: number } | null>(null)
+  const drag = useRef<{ x: number; y: number; width: number; moved: boolean; armed: boolean; timer?: ReturnType<typeof setTimeout>; from: Coefficients; median: number; grab: 'body' | 'left' | 'right'; at: number; /** The anchor the press landed on, if any. */ on?: 'body' | 'left' | 'right' } | null>(null)
   // A finger must rest on the chart for a moment before it shapes the curve, so a swipe still scrolls the page.
   const HOLD_MS = 180
   const [held, setHeld] = useState(false)
@@ -89,6 +89,12 @@ function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, b
     return () => { chart?.removeEventListener('touchmove', stay); chart?.removeEventListener('wheel', squeeze) }
   }, [])
   const element = useRef<SVGSVGElement>(null)
+  // A press anywhere off the chart puts the handle away too.
+  useEffect(() => {
+    const away = (event: PointerEvent) => { if (!element.current?.contains(event.target as Node)) setPicked(null) }
+    document.addEventListener('pointerdown', away)
+    return () => document.removeEventListener('pointerdown', away)
+  }, [])
   const descriptionId = useId()
   const dots = `dots${useId().replace(/\W/g, '')}`
   const [width, setWidth] = useState(860)
@@ -222,16 +228,20 @@ function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, b
     const bounds = element.current!.getBoundingClientRect()
     return [(event.clientX - bounds.left) / bounds.width * width, (event.clientY - bounds.top) / bounds.height * HEIGHT] as const
   }
-  // A press that never became a drag picks the anchor under it, or puts the handle away.
-  const tap = (event: { clientX: number; clientY: number }) => {
-    const start = drag.current
-    if (!start || start.moved || !anchors) return
+  const anchorNear = (event: { clientX: number; clientY: number }) => {
+    if (!anchors) return undefined
     const [sx, sy] = spot(event)
     const near = (['left', 'body', 'right'] as const).map(name => ({ name, far: Math.hypot(anchors[name].x - sx, anchors[name].y - sy) })).sort((a, b) => a.far - b.far)[0]
-    if (near.far > 28 || picked?.anchor === near.name) return setPicked(null)
+    return near.far <= 28 ? near.name : undefined
+  }
+  // Letting go of an anchor, tapped or dragged, shows its handle where the anchor now is. Letting go anywhere else puts it away.
+  const tap = () => {
+    const start = drag.current
+    if (!start || !anchors) return
+    if (!start.on) return setPicked(null)
     // A long handle is a long lever: the same move of the hand turns it less.
-    const reach = near.name === 'body' ? 96 : 68, slope = anchors[near.name].slope, out = near.name === 'left' ? -1 : 1
-    setPicked({ anchor: near.name, dx: Math.cos(slope) * reach * out, dy: Math.sin(slope) * reach * out })
+    const reach = start.on === 'body' ? 96 : 68, slope = anchors[start.on].slope, out = start.on === 'left' ? -1 : 1
+    setPicked({ anchor: start.on, dx: Math.cos(slope) * reach * out, dy: Math.sin(slope) * reach * out })
   }
   // Pulling a handle's end. Longer or shorter: the middle flatter or sharper, a tail reaching further or pulled in.
   // Turned: the middle leans toward the raised end, a tail draws the centre toward itself.
@@ -308,7 +318,7 @@ function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, b
           const at = clamp(low + ((event.clientX - bounds.left) / bounds.width * width - plotLeft) / plotWidth * span)
           const below = priceCurve(shape).cdf(at)
           const grab = below < .2 ? 'left' as const : below > .8 ? 'right' as const : 'body' as const
-          const start = { x: event.clientX, y: event.clientY, grab, at, width: event.currentTarget.getBoundingClientRect().width, moved: false, armed: !touch,
+          const start = { on: anchorNear(event), x: event.clientX, y: event.clientY, grab, at, width: event.currentTarget.getBoundingClientRect().width, moved: false, armed: !touch,
             timer: touch ? setTimeout(() => { start.armed = true; setHeld(true); navigator.vibrate?.(8) }, HOLD_MS) : undefined, from: shape, median: priceCurve(shape).quantile(.5) }
           drag.current = start
           event.currentTarget.setPointerCapture(event.pointerId)
@@ -336,6 +346,8 @@ function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, b
           if (!start.moved) {
             if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6) return
             start.moved = true; start.x = event.clientX; start.y = event.clientY
+            // The handle steps aside while the line itself is dragged.
+            setPicked(null)
             setShaping(true); onShaping(true)
             return
           }
@@ -361,7 +373,7 @@ function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, b
           if (event.shiftKey) { onMine?.(sharpen(start.from, Math.exp((start.y - event.clientY) / 140))); return }
           move(start.from, Math.max(.05, 1 + moved / start.median), Math.exp(Math.max(-2, Math.min(2, (event.clientY - start.y) / 140))))
         }}
-        onPointerUp={event => { tap(event); lift(event) }} onPointerCancel={lift} onLostPointerCapture={lift}
+        onPointerUp={event => { tap(); lift(event) }} onPointerCancel={lift} onLostPointerCapture={lift}
         onKeyDown={event => {
           // Metalog's keys while a shape is drawn: arrows move it, Shift or up and down change its spread.
           if (shape && onMine && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
