@@ -1,5 +1,5 @@
 import { Suspense } from 'react'
-import { Cover } from '@/components/Cover'
+import { Cover, Dates } from '@/components/Cover'
 import { CoverGhost, MarketGhost } from '@/components/Ghosts'
 import { Market } from '@/components/Market'
 import { listAssets, readAsset, readTickers } from '@/lib/derive'
@@ -43,6 +43,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     </div>
     <Suspense key={wanted.expiry} fallback={<CoverGhost />}><Cover wanted={wanted.expiry} /></Suspense>
   </div>
+  // An asset alone is its gallery of dates; a date picked there opens the chart to draw on.
+  if (!wanted.expiry) return <Suspense key={wanted.asset} fallback={<CoverGhost asset={wanted.asset} />}><Dates wanted={wanted.asset} /></Suspense>
   // The asset page shows in outline the moment its link is pressed, and fills in when Derive has been read.
   return <Suspense key={`${wanted.asset}-${wanted.expiry}`} fallback={<MarketGhost asset={wanted.asset} expiry={wanted.expiry} />}><MarketPage wanted={wanted} /></Suspense>
 }

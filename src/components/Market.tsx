@@ -92,7 +92,7 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, specs,
       Where will{' '}
       <Pick label="Asset" value={asset} options={assets.map(item => ({ value: item, text: item, href: `/?asset=${item}` }))} />
       {expiry && <>{' '}be on{' '}
-        <Pick label="Date" value={expiry.date} options={expiries.map(item => ({ value: item.date, text: fullDay.format(item.at * 1000), href: `/?asset=${asset}&expiry=${item.date}` }))} />
+        <Pick label="Date" value={expiry.date} options={[...expiries.map(item => ({ value: item.date, text: fullDay.format(item.at * 1000), href: `/?asset=${asset}&expiry=${item.date}` })), { value: 'all', text: 'Every date', href: `/?asset=${asset}` }]} />
       </>}{expiry ? '?' : ' be?'}
     </h1>
     {problem && <p className="error" role="alert">{problem}</p>}
