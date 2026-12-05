@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Coefficients } from '@/domain/distribution'
 import { change, costNow, holding, prepare, restLimit, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type HeldLeg, type Prepared, type Refusal, type Specs } from '@/domain/orders'
-import { densityLine, formatPrice, lean, middleSlope, movedShareAtOrAbove, peak as sharpened, plotOf, rangeEdges, tilt, priceCurve, reshape, type RangeBin, chanceEitherSide, formatChance, middlePrice } from '@/domain/ranges'
+import { densityLine, formatPrice, lean, middleSlope, movedShareAtOrAbove, peak as sharpened, plotOf, rangeEdges, tilt, priceCurve, reshape, type RangeBin, chanceEitherSide, chanceWithin, formatChance, middlePrice } from '@/domain/ranges'
 
 import { Trade } from './Trade'
 
@@ -300,6 +300,10 @@ function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, b
   const resting = useRef<ReturnType<typeof setTimeout>>(undefined)
   if (drawn !== (!!mine && (drawn || !shaping))) setDrawn(!drawn)
   const open = drawn || changing
+  // Where the trade on show stops losing: marked on the chart, with the chance of ending on the winning side.
+  const shown = standing ?? (mine && trade ? trade.prepared : null)
+  const wins = shown && 'legs' in shown && market ? shown.regions : null
+  const chance = wins?.length && market ? chanceWithin(wins, ranges, shares, market, own?.above) : undefined
   return <div className="chart-layout" data-side={onMine ? 'true' : undefined} data-open={open ? 'true' : undefined} data-hidden={hidden ? 'true' : undefined}>
     <div className="chart-main">
     <div className="chart-frame" data-dwell={dwell && !shaping ? 'true' : undefined}
@@ -318,6 +322,7 @@ function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, b
           const at = clamp(low + ((event.clientX - bounds.left) / bounds.width * width - plotLeft) / plotWidth * span)
           const below = priceCurve(shape).cdf(at)
           const grab = below < .2 ? 'left' as const : below > .8 ? 'right' as const : 'body' as const
+          if (touch) setProbe(null)
           const start = { on: anchorNear(event), x: event.clientX, y: event.clientY, grab, at, width: event.currentTarget.getBoundingClientRect().width, moved: false, armed: !touch,
             timer: touch ? setTimeout(() => { start.armed = true; setHeld(true); navigator.vibrate?.(8) }, HOLD_MS) : undefined, from: shape, median: priceCurve(shape).quantile(.5) }
           drag.current = start
@@ -426,6 +431,8 @@ function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, b
           x={x(tick)} y={HEIGHT - 28} textAnchor={x(tick) < 40 ? 'start' : x(tick) > width - 40 ? 'end' : 'middle'}>
           {formatPrice(tick)}
         </text>)}
+        {probe === null && open && wins?.flatMap(stretch => [stretch.from, stretch.to]).filter((price): price is number => price !== null && price > low && price < high)
+          .map(price => <line key={price} className="chart-even" pointerEvents="none" x1={x(price)} x2={x(price)} y1={axis} y2={TOP} />)}
         {reading ? probe !== null && <line className="chart-probe" pointerEvents="none" x1={x(reading.at)} x2={x(reading.at)} y1={axis} y2={TOP} />
           : <text x={plotLeft + plotWidth / 2} y={HEIGHT - 6} textAnchor="middle">Price at expiry (USD)</text>}
       </svg>
@@ -450,7 +457,7 @@ function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, b
       <p className="hint">{shape ? <><span className="touch-only">Hold and draw</span><span className="mouse-only">Draw</span> your curve on the chart</> : 'These prices are too uneven to draw a shape on.'}
         {own && onMine && <button type="button" className="distribution-reset" onClick={() => onMine(null)}>Reset</button>}</p>
       {/* The trade form waits for a drawn shape, or a position already held. */}
-      {shape && open && <Trade changing={changing} snapshot={changing ? Object.fromEntries(holdings!.map(leg => [leg.option.name, leg.amount])) : undefined} onTraded={onTraded} prepared={standing ?? (mine && trade ? trade.prepared : null)} live={live} onRequote={() => setAsked(asked + 1)} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
+      {shape && open && <Trade probe={probe} onProbe={setProbe} chance={chance} changing={changing} snapshot={changing ? Object.fromEntries(holdings!.map(leg => [leg.option.name, leg.amount])) : undefined} onTraded={onTraded} prepared={shown} live={live} onRequote={() => setAsked(asked + 1)} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
       tick={specs?.tick ?? .01} x={x} width={width} left={LEFT} right={RIGHT} low={low} high={high} now={now} />}
     </div>}
     {/* After the side panel in the page's order, so a narrow screen shows the panel before the rest; wide, it sits under the chart. */}

@@ -259,6 +259,7 @@ body:has(.cover) main { padding-top: 0; }
 .mini .chart-crowd-curve { stroke-width: 2; stroke-linejoin: round; }
 .mini-now { stroke: var(--accent); stroke-width: 1.5; }
 .mini-probe, .chart-probe { stroke: var(--ink); stroke-opacity: .5; stroke-width: 1; }
+.chart-even { stroke: var(--win); stroke-opacity: .8; stroke-width: 1; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
 .mini .mini-at { fill: var(--ink); font-weight: 650; }
 .mini .mini-spot { fill: var(--accent); font-weight: 650; }
 /* On a wide chart the reading and legend sit in its top right corner, where the odds are thin; pointers pass through to the chart. */

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { cached } from '@/lib/derive'
 import { worstAtExpiry, change, costNow, partOf, decompose, holding, prepare, sharesFromHeld, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type HeldLeg, type Knot } from '@/domain/orders'
 import { byOrderliness, impliedDistribution, normalCdf, sharesWithBids, type OptionQuote } from '@/domain/implied'
-import { CURVE_TOLERANCE, curveFromShares, curveGap, fitShares, LOOSEST_CURVE, lean, middlePrice, movedShareAtOrAbove, peak, tilt, priceCurve, rangeEdges, rangesFromBoundaries, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
+import { chanceWithin, CURVE_TOLERANCE, curveFromShares, curveGap, fitShares, LOOSEST_CURVE, lean, middlePrice, movedShareAtOrAbove, peak, tilt, priceCurve, rangeEdges, rangesFromBoundaries, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
 import { depth, parseChain, parseExpiries } from '@/lib/derive-wire'
 
 const flat = (strikes: number[], iv: number): OptionQuote[] => strikes.map(strike => ({ strike, type: 'C', bidIv: iv - .01, askIv: iv + .01, markIv: iv }))
@@ -130,6 +130,15 @@ describe('a live Derive chain (ETH, 25 Dec 2026, read 2026-12-04)', () => {
     expect(prices.every((price, index) => index === 0 || after.cdf(price) >= after.cdf(prices[index - 1]))).toBe(true)
     expect(after.cdf(1)).toBeLessThan(.001)
     expect(after.cdf(1e6)).toBeGreaterThan(.999)
+  })
+
+  it('gives the chance of ending inside a trade\'s winning stretches', () => {
+    const market = priceCurve(fitShares(result.ranges, result.shares)!)
+    const above = (price: number) => smoothShareAtOrAbove(result.ranges, result.shares, market.cdf, price)
+    const pct = (share: number) => `${Math.round(share * 100)}%`
+    expect(chanceWithin([{ from: 1600, to: null }], result.ranges, result.shares, market).market).toBe(pct(above(1600)))
+    expect(chanceWithin([{ from: null, to: 1000 }, { from: 1300, to: 1600 }], result.ranges, result.shares, market).market).toBe(pct(1 - above(1000) + above(1300) - above(1600)))
+    expect(chanceWithin([{ from: 1300, to: null }], result.ranges, result.shares, market, (price, open) => price === null ? open : .25)).toMatchObject({ mine: '25%' })
   })
 
   it('answers for a moved shape as one distribution, equal to the market when untouched', () => {

@@ -20,7 +20,12 @@ const REFUSALS: Record<Refusal['refused'], string> = {
  * The trade behind a drawn shape: the amount, take or rest, what the prepared orders win or lose at each price, the
  * orders themselves, and the button that would send them. Drawn on the chart's own price axis.
  */
-export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMode, tick, x, width, left, right, low, high, now, changing, snapshot, onTraded }: {
+export function Trade({ probe, onProbe: setProbe, chance, prepared, live, onRequote, amount, onAmount, mode, onMode, tick, x, width, left, right, low, high, now, changing, snapshot, onTraded }: {
+  /** The price pointed at, shared with the chart above so both read the same place. */
+  probe: number | null
+  onProbe: (price: number | null) => void
+  /** How likely the profitable prices are. */
+  chance?: { market: string; mine?: string }
   /** The person already holds a position here: the orders are the difference, and the numbers are the whole position's. */
   changing?: boolean
   snapshot?: Record<string, number>
@@ -49,9 +54,12 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
   const [pressed, setPressed] = useState(false)
   // A sign-in, deposit or order under way keeps its button in place even if the quote goes stale meanwhile.
   const [engaged, setEngaged] = useState(false)
-  // The price under the pointer on the profit drawing, to read the outcome there.
-  const [probe, setProbe] = useState<number | null>(null)
   const ready = prepared && 'legs' in prepared ? prepared : null
+  const point = (event: React.PointerEvent<SVGSVGElement>) => {
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const across = ((event.clientX - bounds.left) / bounds.width * width - left) / (width - left - right)
+    setProbe(low + Math.min(1, Math.max(0, across)) * (high - low))
+  }
   // The order pointed at in the list: its own line is drawn on the profit drawing.
   const [pointed, setPointed] = useState<string | null>(null)
   const part = ready?.legs.find(leg => leg.option.name === pointed)
@@ -110,12 +118,9 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
           <div><dt>Max profit</dt><dd className={ready.maxProfit < 0 ? 'loss' : 'profit'}>{Number.isFinite(ready.maxProfit) ? round(ready.maxProfit) : 'No limit'}</dd></div>
         </dl>
         <svg className="trade-chart" viewBox={`0 0 ${width} ${PANEL}`} role="img"
-          onPointerMove={event => {
-            const bounds = event.currentTarget.getBoundingClientRect()
-            const across = ((event.clientX - bounds.left) / bounds.width * width - left) / (width - left - right)
-            setProbe(low + Math.min(1, Math.max(0, across)) * (high - low))
-          }}
-          onPointerLeave={() => setProbe(null)}
+          onPointerDown={point} onPointerMove={point}
+          // A finger leaves as soon as it lifts: its line stays where it was put, so the odds there can be read.
+          onPointerLeave={event => { if (event.pointerType !== 'touch') setProbe(null) }}
           aria-label={`Profit or loss by price at expiry: lose up to ${round(ready.maxLoss)}, win ${Number.isFinite(ready.maxProfit) ? `up to ${round(ready.maxProfit)}` : 'without limit'}`}>
           <defs>
             <clipPath id={`${clip}a`}><rect x="0" y="0" width={width} height={y(0)} /></clipPath>
@@ -141,7 +146,7 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
           {/* The loss is stated above; its label is drawn only where it has room under the zero line. */}
           {bottom - y(0) > 28 && <text x={left + 6} y={bottom - 5}>{round(floor)}</text>}
         </svg>
-        <p className="trade-where" aria-live="off">{probe === null ? <>Profit if it ends <b>{regions || 'nowhere'}</b></>
+        <p className="trade-where" aria-live="off">{probe === null ? <>Profit if it ends <b>{regions || 'nowhere'}</b>{regions && chance && `: ${chance.market} by the market${chance.mine ? `, ${chance.mine} by you` : ''}`}</>
           : <>At {formatPrice(probe)} you {ready.pnl(probe) >= 0 ? 'make' : 'lose'} <b className={ready.pnl(probe) >= 0 ? 'profit' : 'loss'}>{round(Math.abs(ready.pnl(probe)))}</b></>}</p>
         </div>
         {ready.legs.length === 0 ? <div className="trade-row trade-idle"><button type="button" disabled>Change now</button></div> : <>

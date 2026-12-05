@@ -180,6 +180,13 @@ export function chanceEitherSide(ranges: readonly RangeBin[], shares: readonly n
   const above = smoothShareAtOrAbove(ranges, shares, curve.cdf, price)
   return { below: formatChance(1 - above), above: formatChance(above) }
 }
+/** The chance the price ends inside any of these stretches: by the market, and by a person's own curve when they have one. */
+export function chanceWithin(stretches: readonly { from: number | null; to: number | null }[], ranges: readonly RangeBin[], shares: readonly number[], curve: PriceCurve,
+  mine?: (price: number | null, open: number) => number): { market: string; mine?: string } {
+  const market = (price: number | null, open: number) => price === null ? open : smoothShareAtOrAbove(ranges, shares, curve.cdf, price)
+  const within = (above: typeof market) => formatChance(stretches.reduce((sum, stretch) => sum + above(stretch.from, 1) - above(stretch.to, 0), 0))
+  return { market: within(market), mine: mine && within(mine) }
+}
 /** The price the chart reads as an even chance either way, searched between two prices. */
 export function middlePrice(ranges: readonly RangeBin[], shares: readonly number[], curve: PriceCurve, low: number, high: number): number {
   for (let step = 0; step < 40; step++) {
