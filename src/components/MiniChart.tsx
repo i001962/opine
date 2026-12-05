@@ -6,8 +6,8 @@ import { chanceEitherSide, formatPrice, plotOf, type RangeBin } from '@/domain/r
 const WIDTH = 320, HEIGHT = 150, TOP = 6, AXIS = 126
 
 /** The market's shape at a glance: the big chart's bars and curve, small. Under the pointer it reads the chance of ending either side of that price. */
-export function MiniChart({ id, ranges, shares, now }: { id: string; ranges: readonly RangeBin[]; shares: readonly number[]; now?: number }) {
-  const { low, high, bars, line, curve, marketPeak } = plotOf(ranges, shares)
+export function MiniChart({ id, ranges, shares, now, frame }: { id: string; ranges: readonly RangeBin[]; shares: readonly number[]; now?: number; /** A price axis shared with the charts beside it. */ frame?: { low: number; high: number } }) {
+  const { low, high, bars, line, curve, marketPeak } = plotOf(ranges, shares, frame)
   const [probe, setProbe] = useState<number | null>(null)
   const sides = probe !== null && curve ? chanceEitherSide(ranges, shares, curve, probe) : null
   const x = (value: number) => Math.round((value - low) / (high - low) * WIDTH * 10) / 10

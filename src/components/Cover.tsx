@@ -72,6 +72,6 @@ export async function Dates({ asset, expiries, current }: { asset: string; expir
   const now = serverNow()
   return <section className="other-dates">
     <h2 className="cover-date">How about on other dates?</h2>
-    <CoverCards cards={cards.map(({ expiry, tickers }) => ({ id: expiry.date, title: `In ${until(expiry.at, now)}`, href: `/?asset=${asset}&expiry=${expiry.date}`, prefix: `${asset}-${expiry.date}-`, at: expiry.at, tickers, current: expiry.date === current }))} />
+    <CoverCards shared cards={cards.map(({ expiry, tickers }) => ({ id: expiry.date, title: `In ${until(expiry.at, now)}`, href: `/?asset=${asset}&expiry=${expiry.date}`, prefix: `${asset}-${expiry.date}-`, at: expiry.at, tickers, current: expiry.date === current }))} />
   </section>
 }
