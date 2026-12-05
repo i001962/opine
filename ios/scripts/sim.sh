@@ -18,7 +18,10 @@
 #      (it does whenever the remote pbxproj changed the same regions,
 #      i.e. every new-file commit), the script heals it itself — abort
 #      the merge, drop the leftover stash, take the remote pbxproj.
-#      The cost is the team selection, which lives in the discarded
+#      The same stash also covers scripts/sim.sh itself: the Mac's
+#      copy is usually mode-only (the executable bit, from the zip),
+#      which used to block the pull whenever the script changed
+#      remotely. The cost is the team selection, which lives in the discarded
 #      copy; re-select it once in Xcode for phone builds. The same
 #      heal runs at startup for a conflict an earlier run left behind.
 #   2. Adding the team — not needed for the simulator at all. Simulator
@@ -60,7 +63,7 @@ heal_pbxproj_conflict() {
     git merge --abort
   fi
   if [ -n "$(git stash list)" ] \
-     && [ "$(git stash show --name-only 'stash@{0}' | sort -u)" = "ios/$PBXPROJ" ]; then
+     && [ -z "$(git stash show --name-only 'stash@{0}' | grep -v -e "^ios/$PBXPROJ$" -e '^ios/scripts/sim.sh$')" ]; then
     git stash drop
   fi
   git checkout HEAD -- "ios/$PBXPROJ"
@@ -80,16 +83,28 @@ if git ls-files -u | grep -q .; then
   fi
 fi
 
-STASHED=""
+STASH_PATHS=()
 if ! git diff --quiet -- "ios/$PBXPROJ"; then
   if git diff -- "ios/$PBXPROJ" | grep -qE 'DEVELOPMENT_TEAM|CODE_SIGN'; then
     echo "project.pbxproj has local signing changes; stashing them for the pull."
-    git stash push -- "ios/$PBXPROJ"
-    STASHED=1
+    STASH_PATHS+=("ios/$PBXPROJ")
   else
     echo "Discarding Xcode's local reorder of project.pbxproj."
     git checkout -- "ios/$PBXPROJ"
   fi
+fi
+# The script itself: the Mac's copy is usually mode-only (the executable
+# bit, from the zip), but a remote change to the script still blocks
+# the pull — that is what stopped the 2026-12-04 run after the log
+# fix landed. Stash it with the project file; one stash, one pop.
+if ! git diff --quiet -- "ios/scripts/sim.sh"; then
+  echo "scripts/sim.sh has local changes (usually just the executable bit); stashing them for the pull."
+  STASH_PATHS+=("ios/scripts/sim.sh")
+fi
+STASHED=""
+if [ "${#STASH_PATHS[@]}" -gt 0 ]; then
+  git stash push -- "${STASH_PATHS[@]}"
+  STASHED=1
 fi
 # Pull the branch you are on; ios_fun until the fork's default changes.
 BRANCH=$(git branch --show-current)
