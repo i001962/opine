@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { byOrderliness, impliedDistribution } from '@/domain/implied'
 import { fitShares } from '@/domain/ranges'
 import { listAssets, readAsset, readTickers } from '@/lib/derive'
-import { parseChain, serverNow, until, type Expiry } from '@/lib/derive-wire'
+import { fullDay, parseChain, serverNow, until, type Expiry } from '@/lib/derive-wire'
 import { CoverCards } from './CoverCards'
 import { Pick } from './Pick'
 
@@ -48,7 +48,7 @@ export async function Cover({ wanted }: { wanted?: string }) {
   const now = serverNow()
   return <>
     <h2 className="cover-date">Where will prices be in{' '}
-      <Pick key={expiry.date} label="Date" value={expiry.date} options={choices.map(item => ({ value: item.date, text: until(item.at, now), href: `/?expiry=${item.date}` }))} />?
+      <Pick key={expiry.date} label="Date" value={expiry.date} options={choices.map(item => ({ value: item.date, text: until(item.at, now), note: fullDay.format(item.at * 1000), href: `/?expiry=${item.date}` }))} />?
     </h2>
     <CoverCards cards={cards.map(({ asset, tickers }) => ({ id: asset, title: asset, href: `/?asset=${asset}&expiry=${expiry.date}`, prefix: `${asset}-`, at: expiry.at, tickers }))} />
     {cards.length === 0 && <p className="error" role="alert">No market can be drawn that day.</p>}

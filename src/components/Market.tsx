@@ -99,7 +99,7 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, specs,
       Where will{' '}
       <Pick label="Asset" value={asset} options={assets.map(item => ({ value: item, text: item, href: `/?asset=${item}` }))} />
       {expiry && !hidden && <>{' '}be in{' '}
-        <Pick label="Date" value={expiry.date} options={expiries.map(item => ({ value: item.date, text: until(item.at, now), href: `/?asset=${asset}&expiry=${item.date}` }))} />
+        <Pick label="Date" value={expiry.date} options={expiries.map(item => ({ value: item.date, text: until(item.at, now), note: fullDay.format(item.at * 1000), href: `/?asset=${asset}&expiry=${item.date}` }))} />
       </>}{expiry && !hidden ? '?' : ' be?'}
       {expiry && !hidden && <button type="button" className="hide-chart" onClick={() => window.history.pushState(null, '', `/?asset=${asset}&expiry=all`)}>Hide</button>}
     </h1>

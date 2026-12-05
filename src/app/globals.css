@@ -50,6 +50,7 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 @media (max-width: 520px) { .pick-menu[data-columns="many"] { grid-template-columns: repeat(2, auto); } }
 .pick-menu button { width: 100%; text-align: left; font: inherit; border: 0; background: none; cursor: pointer; }
 .pick-menu :is(a, button) { display: block; padding: 9px 14px; color: var(--ink); text-decoration: none; }
+.pick-menu small { display: block; margin-top: 2px; font-size: .8em; opacity: .6; }
 .pick-menu :is(a, button):hover, .pick-menu :is(a, button):focus-visible { background: var(--sunk); outline: none; }
 .pick-menu :is(a, button):focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 .pick-menu :is(a, button)[aria-current] { background: var(--ink); color: var(--surface); }
