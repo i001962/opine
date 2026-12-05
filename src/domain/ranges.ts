@@ -203,7 +203,7 @@ export function densityLine(curve: PriceCurve, low: number, high: number): { low
 }
 
 /** What a chart of these shares draws: the price span, a bar per range, the fitted curve, and the tallest of them. */
-export function plotOf(ranges: readonly RangeBin[], shares: readonly number[]) {
+export function plotOf(ranges: readonly RangeBin[], shares: readonly number[], frame?: { low: number; high: number }) {
   const edges = rangeEdges(ranges), first = edges[0], last = edges[edges.length - 1]
   const fit = fitShares(ranges, shares), curve = fit && priceCurve(fit)
   // A price has no overflow bucket: its tails run on, down to zero and up without limit. With a curve the axis follows
@@ -211,8 +211,9 @@ export function plotOf(ranges: readonly RangeBin[], shares: readonly number[]) {
   const reach = (last - first) * TAIL_REACH
   // Snapped outward to a twentieth of the strike span, so the axis holds still while a live curve breathes.
   const step = (last - first) / 20
-  const low = curve ? Math.max(0, first - reach, Math.floor(Math.min(first, curve.quantile(TAIL_CHANCE)) / step) * step) : first
-  const high = curve ? Math.min(last + reach, Math.ceil(Math.max(last, curve.quantile(1 - TAIL_CHANCE)) / step) * step) : last
+  // A live chart passes the frame of its first curve back in, so the axis and its labels do not move at all.
+  const low = curve && frame ? frame.low : curve ? Math.max(0, first - reach, Math.floor(Math.min(first, curve.quantile(TAIL_CHANCE)) / step) * step) : first
+  const high = curve && frame ? frame.high : curve ? Math.min(last + reach, Math.ceil(Math.max(last, curve.quantile(1 - TAIL_CHANCE)) / step) * step) : last
   // A tail bar spreads the part of the tail's exact share that the curve places on the plot.
   const bars = ranges.flatMap((range, index) => {
     const from = range.lower ?? low, to = range.upper ?? high

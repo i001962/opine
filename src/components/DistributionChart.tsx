@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Coefficients } from '@/domain/distribution'
 import { change, costNow, holding, prepare, restLimit, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type HeldLeg, type Prepared, type Refusal, type Specs } from '@/domain/orders'
-import { densityLine, formatPrice, lean, middleSlope, movedShareAtOrAbove, peak as sharpened, plotOf, tilt, priceCurve, reshape, type RangeBin, chanceEitherSide, formatChance, middlePrice } from '@/domain/ranges'
+import { densityLine, formatPrice, lean, middleSlope, movedShareAtOrAbove, peak as sharpened, plotOf, rangeEdges, tilt, priceCurve, reshape, type RangeBin, chanceEitherSide, formatChance, middlePrice } from '@/domain/ranges'
 
 import { Trade } from './Trade'
 
@@ -87,7 +87,12 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
     if (element.current) observer.observe(element.current)
     return () => observer.disconnect()
   }, [])
-  const { edges, fit, curve, low, high, bars, line, marketPeak } = useMemo(() => plotOf(ranges, shares), [ranges, shares])
+  // The price axis is fixed by the first curve drawn over these strikes: live ticks reshape the curve inside it.
+  const strikes = rangeEdges(ranges).join()
+  const [frame, setFrame] = useState<{ strikes: string; low: number; high: number }>()
+  const fixed = frame?.strikes === strikes ? frame : undefined
+  const { edges, fit, curve, low, high, bars, line, marketPeak } = useMemo(() => plotOf(ranges, shares, fixed), [ranges, shares, fixed])
+  if (curve && !fixed) setFrame({ strikes, low, high })
   const market = curve
   // The price under a mouse pointer, to read the chance of ending either side of it.
   const [probe, setProbe] = useState<number | null>(null)
