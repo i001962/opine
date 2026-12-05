@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { cached } from '@/lib/derive'
-import { change, costNow, partOf, decompose, holding, prepare, sharesFromHeld, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type HeldLeg, type Knot } from '@/domain/orders'
+import { worstAtExpiry, change, costNow, partOf, decompose, holding, prepare, sharesFromHeld, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type HeldLeg, type Knot } from '@/domain/orders'
 import { byOrderliness, impliedDistribution, normalCdf, sharesWithBids, type OptionQuote } from '@/domain/implied'
 import { CURVE_TOLERANCE, curveFromShares, curveGap, fitShares, LOOSEST_CURVE, lean, middlePrice, movedShareAtOrAbove, peak, tilt, priceCurve, rangeEdges, rangesFromBoundaries, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
 import { depth, parseChain, parseExpiries } from '@/lib/derive-wire'
@@ -417,5 +417,14 @@ describe('cached', () => {
       vi.advanceTimersByTime(20_000)
       await expect(read()).rejects.toThrow('down')
     } finally { vi.useRealTimers() }
+  })
+})
+
+describe('worstAtExpiry', () => {
+  it('is zero for bought options, the gap for a sold spread, and without limit for an uncovered sold call', () => {
+    expect(worstAtExpiry([{ type: 'C', strike: 100, amount: 2 }, { type: 'P', strike: 90, amount: 1 }])).toBe(0)
+    expect(worstAtExpiry([{ type: 'C', strike: 100, amount: -1 }, { type: 'C', strike: 110, amount: 1 }])).toBe(-10)
+    expect(worstAtExpiry([{ type: 'P', strike: 100, amount: -1 }])).toBe(-100)
+    expect(worstAtExpiry([{ type: 'C', strike: 100, amount: 1 }, { type: 'C', strike: 110, amount: -2 }])).toBe(-Infinity)
   })
 })

@@ -115,6 +115,16 @@ export function decompose(knots: readonly Knot[], closed: boolean): { strike: nu
 
 const intrinsic = (type: 'C' | 'P', strike: number, price: number) => Math.max(0, type === 'C' ? price - strike : strike - price)
 const signed = (leg: Leg) => (leg.side === 'buy' ? 1 : -1) * leg.amount
+/**
+ * The least a set of held options can be worth at expiry, whatever the price: negative when sold options are left
+ * uncovered, and -Infinity when a sold call has nothing above it, since the price has no ceiling.
+ */
+export function worstAtExpiry(legs: readonly { type: 'C' | 'P'; strike: number; amount: number }[]): number {
+  if (legs.reduce((sum, leg) => sum + (leg.type === 'C' ? leg.amount : 0), 0) < -1e-9) return -Infinity
+  // Straight between strikes, so the least is at a strike or at zero.
+  return Math.min(...[0, ...legs.map(leg => leg.strike)].map(price => legs.reduce((sum, leg) => sum + leg.amount * intrinsic(leg.type, leg.strike, price), 0)))
+}
+
 /** One order's own profit at a price at expiry, its premium and fee included. The orders' parts add up to the whole trade's. */
 export const partOf = (leg: Leg) => (price: number) =>
   signed(leg) * (Math.max(0, leg.option.type === 'C' ? price - leg.option.strike : leg.option.strike - price) - leg.price) - leg.fee

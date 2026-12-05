@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
+import { worstAtExpiry } from '@/domain/orders'
 import { formatPrice } from '@/domain/ranges'
 import type { Holding, Position, Quote, Resting } from '@/lib/account'
 import { CHAIN_LABEL, TRADING, fullDay } from '@/lib/derive-wire'
@@ -17,7 +18,7 @@ const tone = (value: number) => value > 0 ? 'profit' : value < 0 ? 'loss' : unde
 const named = (instrument: string) => {
   // Derive writes a fractional strike with an underscore (0_003).
   const [asset, date, strike, type] = instrument.split('-'), at = Number(strike.replace('_', '.'))
-  return { asset, date, at, option: `${formatPrice(at)} ${type === 'C' ? 'call' : 'put'}`, on: fullDay.format(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(4, 6)) - 1, Number(date.slice(6, 8)))) }
+  return { asset, date, at, type: type as 'C' | 'P', option: `${formatPrice(at)} ${type === 'C' ? 'call' : 'put'}`, on: fullDay.format(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(4, 6)) - 1, Number(date.slice(6, 8)))) }
 }
 
 /** What the person holds on Derive, in the site's words: each trade as its orders, closable whole, what still waits on the book, and their money with a way out. */
@@ -93,7 +94,7 @@ export function Positions() {
       // The quote sells and buys fixed amounts. If the trade changed since (another tab closed it), filling it would open a new position the other way.
       const fresh = await session.lib.holdings(await client(session), session.signer.address)
       const now = new Map(fresh.find(account => account.subaccountId === subaccountId)?.positions.map(leg => [leg.instrument, leg.amount]))
-      if (now.size !== legs.length || legs.some(leg => now.get(leg.instrument) !== leg.amount)) {
+      if (legs.some(leg => now.get(leg.instrument) !== leg.amount)) {
         await session.lib.withdraw(await client(session), subaccountId, quote.rfqId)
         setHeld(fresh)
         return setClosing({ key: closing.key, text: 'This trade changed. Press Close again.' })
@@ -137,6 +138,9 @@ export function Positions() {
     {trades.size === 0 && waiting.length === 0 && <p>Nothing yet. <Link href="/">Pick a market</Link> and draw what you think.</p>}
     {[...trades].map(([key, trade]) => {
       const mine = closing?.key === key ? closing : null, back = mine?.quote ? -mine.quote.most : 0
+      // One option of the trade being closed alone: what it leaves behind may no longer be covered, which is said before the press.
+      const one = closing?.key.startsWith(`${key}|`) ? closing : null, oneBack = one?.quote ? -one.quote.most : 0
+      const left = one ? worstAtExpiry(trade.legs.filter(leg => `${key}|${leg.instrument}` !== one.key).map(leg => ({ type: named(leg.instrument).type, strike: named(leg.instrument).at, amount: leg.amount }))) : 0
       return <section key={key} aria-label={`${trade.asset} on ${trade.on}`}>
         <header>
           <h2><Link href={`/?asset=${trade.asset}&expiry=${trade.date}`}>{trade.asset}</Link> on {trade.on}</h2>
@@ -148,13 +152,19 @@ export function Positions() {
           </span> : <button type="button" className="quiet" disabled={!!mine?.text && !/\.$/.test(mine.text)} onClick={() => price(key, trade.subaccountId, trade.legs)}>Close</button>}
         </header>
         {mine?.text && <p className="positions-note" role="status">{mine.text}</p>}
+        {one?.text && <p className="positions-note" role="status">{one.text}</p>}
+        {one?.quote && left < 0 && <p className="positions-note" role="status">What is left of this trade can then lose {Number.isFinite(left) ? `up to ${dollars(-left)}` : 'without limit'} at expiry.</p>}
         <table>
-          <thead><tr><th scope="col">Option</th><th scope="col">Amount</th><th scope="col">Paid</th><th scope="col">Now</th><th scope="col">Worth</th><th scope="col">Profit</th></tr></thead>
+          <thead><tr><th scope="col">Option</th><th scope="col">Amount</th><th scope="col">Paid</th><th scope="col">Now</th><th scope="col">Worth</th><th scope="col">Profit</th>{trade.legs.length > 1 && <th scope="col"><span className="visually-hidden">Close</span></th>}</tr></thead>
           <tbody>{trade.legs.toSorted((a, b) => named(a.instrument).at - named(b.instrument).at).map(leg => <tr key={leg.instrument}>
             <td>{named(leg.instrument).option}</td>
             <td className={leg.amount > 0 ? 'profit' : 'loss'}>{leg.amount > 0 ? '+' : ''}{leg.amount}</td>
             <td>{dollars(leg.paid)}</td><td>{dollars(leg.mark)}</td><td>{dollars(leg.value)}</td>
             <td className={tone(leg.profit)}>{signed(leg.profit)}</td>
+            {trade.legs.length > 1 && <td>{one?.key === `${key}|${leg.instrument}` && one.quote ? <span className="positions-confirm">
+              <button type="button" className="cta" onClick={() => confirm(trade.subaccountId)}>{oneBack >= 0 ? `Close and get at least ${dollars(oneBack)}` : `Close for at most ${dollars(-oneBack)}`}</button>
+              <button type="button" className="quiet" onClick={() => keep(trade.subaccountId, one.quote!)}>Keep</button>
+            </span> : <button type="button" className="quiet" disabled={!!closing?.text && !/\.$/.test(closing.text)} onClick={() => price(`${key}|${leg.instrument}`, trade.subaccountId, [leg])}>Close</button>}</td>}
           </tr>)}</tbody>
         </table>
       </section>
