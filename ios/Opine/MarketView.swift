@@ -316,20 +316,24 @@ public struct MarketView: View {
         GeometryReader { geometry in
             ScrollView {
                 if geometry.size.width >= 1000 {
-                    HStack(alignment: .top, spacing: 24) {
+                    HStack(alignment: .top, spacing: 0) {
                         mainColumn
+                        DotDivider(.vertical)
+                            .padding(.horizontal, 14)
                         sideColumn.frame(width: 360)
                     }
                     .padding()
                 } else {
                     VStack(alignment: .leading, spacing: 16) {
                         mainColumn
+                        DotDivider(.horizontal)
                         sideColumn
                     }
                     .padding()
                 }
             }
             .scrollDisabled(viewModel.shaping)
+            .background(PaperBackground())
         }
         .navigationTitle("Opine")
         .navigationBarTitleDisplayMode(.inline)
@@ -378,15 +382,16 @@ public struct MarketView: View {
         VStack(alignment: .leading, spacing: 12) {
             if viewModel.implied != nil {
                 Text("Make your move")
-                    .font(.headline)
+                    .font(OpineTheme.serif(size: 24, weight: .semibold))
+                    .foregroundStyle(OpineTheme.ink)
                 if viewModel.marketFit == nil {
                     Text("These prices are too uneven to draw a shape on.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                } else if viewModel.mine == nil {
-                    Text("Hold a finger on the chart, then drag to draw the shape you believe in. A quick drag just reads the odds.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 13))
+                        .foregroundStyle(OpineTheme.muted)
+                } else {
+                    Text(viewModel.mine == nil ? "Drag the dot on the chart" : "Drag on the chart")
+                        .font(.system(size: 13))
+                        .foregroundStyle(OpineTheme.muted)
                 }
                 if viewModel.marketFit != nil {
                     TradeView(
@@ -410,36 +415,40 @@ public struct MarketView: View {
 
     private var headline: some View {
         // "Where will ETH be on 25 Dec 2026?" — the asset and date are
-        // buttons in the headline's type, as on the web.
+        // buttons in the headline's type, as on the web: ink words with
+        // a dotted underline, not coloured ones.
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text("Where will").font(.title2.bold())
+            Text("Where will").font(OpineTheme.headline(size: 32)).tracking(-0.48)
             Menu {
                 ForEach(viewModel.assets, id: \.self) { asset in
                     Button(asset) { Task { await viewModel.changeAsset(asset) } }
                 }
             } label: {
                 Text(viewModel.asset.isEmpty ? "…" : viewModel.asset)
-                    .font(.title2.bold())
-                    .foregroundStyle(Color.pine)
+                    .font(OpineTheme.headline(size: 32)).tracking(-0.48)
+                    .foregroundStyle(OpineTheme.ink)
+                    .underline(true, pattern: .dot, color: OpineTheme.muted)
             }
             .menuStyle(.button)
             if let expiry = viewModel.expiry {
-                Text("be on").font(.title2.bold())
+                Text("be on").font(OpineTheme.headline(size: 32)).tracking(-0.48)
                 Menu {
                     ForEach(viewModel.expiries, id: \.date) { item in
                         Button(fullDay(item.at)) { Task { await viewModel.changeExpiry(item) } }
                     }
                 } label: {
                     Text(fullDay(expiry.at))
-                        .font(.title2.bold())
-                        .foregroundStyle(Color.pine)
+                        .font(OpineTheme.headline(size: 32)).tracking(-0.48)
+                        .foregroundStyle(OpineTheme.ink)
+                        .underline(true, pattern: .dot, color: OpineTheme.muted)
                 }
                 .menuStyle(.button)
-                Text("?").font(.title2.bold())
+                Text("?").font(OpineTheme.headline(size: 32)).tracking(-0.48)
             } else {
-                Text("be?").font(.title2.bold())
+                Text("be?").font(OpineTheme.headline(size: 32)).tracking(-0.48)
             }
         }
+        .foregroundStyle(OpineTheme.ink)
         .accessibilityElement(children: .contain)
     }
 
@@ -447,20 +456,29 @@ public struct MarketView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 if viewModel.isLive {
-                    Text("Live").bold().foregroundStyle(.green)
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(OpineTheme.accent)
+                            .frame(width: 8, height: 8)
+                        Text("Live")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(OpineTheme.accent)
+                    }
                 } else {
                     Text("Read at \(clockUTC(chain.readAt)) UTC.")
                 }
                 Text("Settles \(fullDay(expiry.at)), \(String(clockUTC(expiry.at * 1000).prefix(5))) UTC.")
             }
-            .font(.callout)
+            .font(.system(size: 14))
+            .foregroundStyle(OpineTheme.muted)
             if implied.quoted * 2 < implied.strikes {
                 Text("Thin book: \(implied.quoted) of \(implied.strikes) strikes have both a bid and an ask.")
                     .bold().font(.callout)
+                    .foregroundStyle(OpineTheme.ink)
             }
             Text("These are the odds that option prices imply, not a forecast.")
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(OpineTheme.muted)
         }
     }
 
@@ -478,7 +496,10 @@ public struct MarketView: View {
                 }
                 Text("The market's price for \(viewModel.asset) on that date is \((try? formatPrice(chain.forward)) ?? "").")
             }
-            .font(.callout)
+            .font(.system(size: 13))
+            .foregroundStyle(OpineTheme.muted)
         }
+        .font(.system(size: 13))
+        .foregroundStyle(OpineTheme.muted)
     }
 }

@@ -182,31 +182,37 @@ public struct CoverView: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 8) {
                     Image(systemName: "tree.fill")
-                        .foregroundStyle(Color.pine)
+                        .foregroundStyle(OpineTheme.win)
                     Text("Opine")
-                        .font(.largeTitle.bold())
+                        .font(OpineTheme.headline(size: 40)).tracking(-0.6)
+                        .foregroundStyle(OpineTheme.ink)
                     Spacer()
                 }
                 Text("What do we think?")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
+                    .font(OpineTheme.serif(size: 20).italic())
+                    .foregroundStyle(OpineTheme.muted)
                 if let expiry = viewModel.expiry {
                     HStack(spacing: 4) {
-                        Text("Where will prices be on").font(.title3)
+                        Text("Where will prices be on")
+                            .font(OpineTheme.serif(size: 24, weight: .semibold))
+                            .foregroundStyle(OpineTheme.ink)
                         Menu {
                             ForEach(viewModel.choices, id: \.date) { item in
                                 Button(fullDay(item.at)) { Task { await viewModel.changeExpiry(item) } }
                             }
                         } label: {
                             Text(fullDay(expiry.at))
-                                .font(.title3.bold())
-                                .foregroundStyle(Color.pine)
+                                .font(OpineTheme.serif(size: 24, weight: .semibold))
+                                .foregroundStyle(OpineTheme.ink)
+                                .underline(true, pattern: .dot, color: OpineTheme.muted)
                         }
-                        Text("?").font(.title3)
+                        Text("?")
+                            .font(OpineTheme.serif(size: 24, weight: .semibold))
+                            .foregroundStyle(OpineTheme.ink)
                     }
                 }
                 if let error = viewModel.error, viewModel.cards.isEmpty {
-                    Text(error).foregroundStyle(.red)
+                    Text(error).foregroundStyle(OpineTheme.lose)
                 }
                 if viewModel.loading && viewModel.cards.isEmpty {
                     ProgressView("Reading Derive…")
@@ -219,35 +225,40 @@ public struct CoverView: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
-                                    Text(card.asset).bold()
+                                    Text(card.asset)
+                                        .font(OpineTheme.serif(size: 24, weight: .semibold))
+                                        .foregroundStyle(OpineTheme.ink)
                                     Spacer()
                                     if let spot = card.spot {
                                         Text("Now \((try? formatPrice(spot)) ?? "")")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(OpineTheme.muted)
                                     }
                                 }
                                 MiniChartView(ranges: card.ranges, shares: card.shares, now: card.spot)
                             }
-                            .padding(10)
-                            .background(Color(.secondarySystemBackground))
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .padding(.horizontal, 16)
+                            .padding(.top, 14)
+                            .padding(.bottom, 8)
+                            .background(OpineTheme.sunk.opacity(0.45))
+                            .border(OpineTheme.line, width: 1)
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 if !viewModel.absent.isEmpty {
                     Text("Not shown that day: \(viewModel.absent.joined(separator: ", ")).")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 13))
+                        .foregroundStyle(OpineTheme.muted)
                 }
                 if viewModel.cards.isEmpty && !viewModel.loading {
                     Text("No market can be drawn that day.")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(OpineTheme.lose)
                 }
             }
             .padding()
         }
+        .background(PaperBackground())
         .navigationTitle("Opine")
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load(expiry: nil) }

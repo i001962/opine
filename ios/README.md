@@ -24,15 +24,25 @@ Canvas.
   and an ask. A failed or too-sparse read is an error, never an empty or
   flat chart. Live updates over Derive's websocket, about once a second,
   reconnecting every 3 s on a drop.
-- **Reshape** (step 2a): hold a finger on the chart for 180 ms, then
-  drag to draw the shape you believe in — sideways moves every price,
-  up is taller and narrower, down flatter and wider; an outer fifth
-  pulls that tail alone; lifting a tail draws the centre toward it.
-  Pinch narrows or widens; Sharpen/Flatten buttons sharpen or flatten.
-  A quick drag only reads the odds, and a swipe still scrolls. The
-  chart outlines itself when the hold registers. The trade panel is
-  prepared when the hand lets go, not during the drag, and the market is
-  held as it was when the gesture began.
+- **Reshape** (step 2a): a blue dot — the handle — sits on the curve,
+  pulsing on the market curve's peak before any shaping, with the hint
+  "Drag the dot". Grabbing the dot shapes at once, no hold: sideways
+  moves every price, up is taller and narrower, down flatter and wider;
+  a drag that starts on an outer fifth pulls that tail alone; lifting a
+  tail draws the centre toward it. The dot follows the finger and the
+  readout follows the dot. Pinch narrows or widens; Sharpen/Flatten
+  buttons sharpen or flatten. A drag that starts anywhere else on the
+  chart still needs the 180 ms hold, so a quick drag only reads the
+  odds and a swipe still scrolls. The chart outlines itself when the
+  hold registers. Reset returns the dot to the market curve's peak. The
+  trade panel is prepared when the hand lets go, not during the drag,
+  and the market is held as it was when the gesture began.
+- **Design** (`OpineTheme`): the web's Seurat palette and type —
+  gaslit orange over dusk ultramarine, pointillist paper (a warm wash
+  over three offset dot fields), Iowan Old Style serif with a system
+  serif fallback, dotted bars, rust market curve, blue user curve, the
+  "Make your move" panel with serif figures and the big rust button.
+  No bundled fonts, no packages.
 - **Trade preview** (step 2b, `TradeView`): the orders, sizes, figures
   and P&L line for taking the trade now or resting orders at your own
   fair price, held still and re-prepared every ten seconds or on
@@ -65,7 +75,8 @@ the next design, not a missing import.
 | `Opine/Domain/Orders.swift` | `src/domain/orders.ts` (target payoff, decompose, Take/Rest pricing, fees, worst case; no held-position helpers — positions are not built) |
 | `Opine/TradeView.swift` | `src/components/Trade.tsx` (amount, Take/Rest, stats, P&L, orders, final button; held quote) |
 | `Opine/MarketView.swift` | `src/components/Market.tsx` |
-| `Opine/DistributionChartView.swift` | `src/components/DistributionChart.tsx` (bars, curve, band, Now marker, user curve, Rest shape, 180 ms hold shaping) |
+| `Opine/OpineTheme.swift` | `src/app/globals.css` (palette, serif, paper, dot pattern, buttons, legend swatches) |
+| `Opine/DistributionChartView.swift` | `src/components/DistributionChart.tsx` (bars, curve, band, Now marker, user curve, Rest shape, handle, 180 ms hold shaping) |
 | `Opine/MiniChartView.swift` | `src/components/MiniChart.tsx` |
 | `OpineTests/OpineTests.swift` | `test/implied.test.ts` (flat-vol lognormal, skew, the 44.0382% uneven-strike case, live ETH 25 Dec 2026 fixture, band, lean/tilt/peak, middle price, curve fit, prepared orders) |
 

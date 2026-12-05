@@ -3,10 +3,14 @@ import SwiftUI
 /// Metalog's PositionChart over prices: the market's share per range and
 /// a curve fitted through it. Ported from
 /// `src/components/DistributionChart.tsx`, with the user's shape from
-/// step 2a: hold a finger on the chart for 180 ms, then drag to shape
-/// the curve; a quick drag only probes, and a swipe still scrolls.
-/// Drag on the chart to read the chance of ending either side of the
-/// price under your finger.
+/// step 2a and the web's Seurat styling from `src/app/globals.css`.
+///
+/// The shape is moved with a visible handle: a blue dot on the curve.
+/// Before any shaping it pulses on the market curve's peak with the
+/// hint "Drag the dot". Grabbing the dot shapes at once — no 180 ms
+/// hold, because the dot itself is the affordance. A drag that starts
+/// anywhere else on the chart still needs the hold, so a quick drag
+/// only probes and a swipe still scrolls.
 public struct DistributionChartView: View {
     public let ranges: [RangeBin]
     public let shares: [Double]
@@ -26,12 +30,17 @@ public struct DistributionChartView: View {
     /// Called when shaping starts and when the hand lets go.
     public let onShapingChanged: (Bool) -> Void
 
-    /// How long the finger must rest before it shapes the curve.
+    /// How long the finger must rest before a drag that starts off the
+    /// handle shapes the curve.
     private static let holdMs: UInt64 = 180
     /// The tap dead zone: the drag starts 6 points after the touch.
     private static let deadZone: CGFloat = 6
     /// A move of more than 8 points before the hold registers cancels it.
     private static let cancelMove: CGFloat = 8
+    /// The handle's hit target: the dot is small, the grab is not.
+    private static let handleHit: CGFloat = 24
+    /// The chart's height, shared by the drawing and the hit test.
+    private static let chartHeight: CGFloat = 300
     /// Width limits: a third as wide as the market's to four times as wide.
     private static let narrowest = 1.0 / 3
     private static let widest = 4.0
@@ -53,12 +62,22 @@ public struct DistributionChartView: View {
         let grab: Grab
         let at: Double
         var moved: Bool
+        /// True when the drag began on the handle: it shapes at once,
+        /// with no hold, and the dot follows the finger.
+        let handle: Bool
     }
 
     @State private var dragStart: DragStart?
     @State private var armed = false
     @State private var holdTask: Task<Void, Never>?
     @State private var pinchFrom: Coefficients?
+    /// The price the handle sits at. Nil means the market curve's peak;
+    /// reset returns the dot there.
+    @State private var handlePrice: Double?
+    /// The pulse ring's phase, 0 to 1, driven by a repeating animation
+    /// while no shape is drawn.
+    @State private var pulse: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(ranges: [RangeBin], shares: [Double], band: ([Double], [Double])? = nil,
                 now: Double? = nil, probe: Binding<Double?>,
@@ -87,6 +106,50 @@ public struct DistributionChartView: View {
         return tallest
     }
 
+    /// The price at the market curve's peak — where the handle rests
+    /// before any shaping.
+    private var marketPeakPrice: Double {
+        guard let line = plot.line,
+              let peak = line.max(by: { $0.density < $1.density }) else {
+            return plot.curve.map { middlePrice(ranges, shares, $0, plot.low, plot.high) }
+                ?? (plot.low + plot.high) / 2
+        }
+        return (peak.lower + peak.upper) / 2
+    }
+
+    /// The density of a curve at a price, from its density line.
+    private func densityOf(_ curve: PriceCurve, at price: Double) -> Double {
+        let line = densityLine(curve, low: plot.low, high: plot.high)
+        if let bucket = line.first(where: { price >= $0.lower && price < $0.upper }) {
+            return bucket.density
+        }
+        return line.min(by: {
+            abs(($0.lower + $0.upper) / 2 - price) < abs(($1.lower + $1.upper) / 2 - price)
+        })?.density ?? 0
+    }
+
+    /// A chart point for a price and a density, in the frame's coordinates.
+    private func point(price: Double, density: Double, width: CGFloat, height: CGFloat) -> CGPoint {
+        let left: CGFloat = 8
+        let right: CGFloat = 8
+        let top: CGFloat = 24
+        let bottom: CGFloat = 28
+        let axisY = height - bottom
+        let span = plot.high - plot.low
+        guard span > 0, tallestDensity > 0 else { return CGPoint(x: left, y: axisY) }
+        let x = left + CGFloat((price - plot.low) / span) * (width - left - right)
+        let y = axisY - CGFloat(min(density, tallestDensity) / tallestDensity) * (axisY - top)
+        return CGPoint(x: x, y: y)
+    }
+
+    /// Where the handle dot sits: the grabbed price on the active curve.
+    private func handleCenter(width: CGFloat, height: CGFloat) -> CGPoint? {
+        guard let shape = mine ?? marketFit else { return nil }
+        let price = handlePrice ?? marketPeakPrice
+        let curve = priceCurve(shape)
+        return point(price: price, density: densityOf(curve, at: price), width: width, height: height)
+    }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             GeometryReader { geometry in
@@ -94,8 +157,8 @@ public struct DistributionChartView: View {
                     draw(context: &context, size: size)
                 }
                 .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(armed ? Color.pine : Color.clear, lineWidth: 2)
+                    Rectangle()
+                        .stroke(armed ? OpineTheme.blue : Color.clear, lineWidth: 2)
                 )
                 .simultaneousGesture(dragGesture(width: geometry.size.width))
                 .simultaneousGesture(pinchGesture)
@@ -104,35 +167,72 @@ public struct DistributionChartView: View {
                 .accessibilityLabel("Probability distribution of the price at expiry")
                 .accessibilityValue(accessibilitySummary)
             }
-            .frame(height: 300)
+            .frame(height: Self.chartHeight)
             Text(readout)
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .fontWeight(.semibold)
+                .foregroundStyle(OpineTheme.ink)
                 .frame(maxWidth: .infinity, alignment: .center)
-            HStack(spacing: 16) {
-                Label("Market", systemImage: "chart.bar.fill")
-                if plot.bars.contains(where: \.tail) {
+            legend
+        }
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: false)) {
+                pulse = 1
+            }
+        }
+        .onChange(of: mine) { _, newValue in
+            // Reset returns the dot to the market curve's peak.
+            if newValue == nil { handlePrice = nil }
+        }
+    }
+
+    /// The legend, as the web's `.distribution-legend`: the market's
+    /// dots, the tail's dashed outline, the band's ink chip, the blue
+    /// line for "You", and Reset as a dotted-underline word at the
+    /// far end. Sharpen and Flatten sit beside it, just as quiet.
+    private var legend: some View {
+        HStack(spacing: 18) {
+            HStack(spacing: 6) {
+                MarketSwatch()
+                Text("Market")
+            }
+            if plot.bars.contains(where: \.tail) {
+                HStack(spacing: 6) {
+                    TailSwatch()
                     Text("Past the last strike")
                 }
-                if band != nil {
+            }
+            if band != nil {
+                HStack(spacing: 6) {
+                    BandSwatch()
                     Text("Bid to ask")
                 }
-                if mine != nil {
-                    Text("You").foregroundStyle(Color.pine)
-                }
-                if after != nil {
-                    Text("Market with your orders").foregroundStyle(Color.pine)
-                }
-                Spacer()
-                if mine != nil {
-                    Button("Sharpen") { if let mine { sharpenShape(from: mine, times: 1.25) } }
-                    Button("Flatten") { if let mine { sharpenShape(from: mine, times: 1 / 1.25) } }
-                    Button("Reset") { onMine(nil) }
+            }
+            if after != nil {
+                HStack(spacing: 6) {
+                    CurveSwatch(dashed: true)
+                    Text("Market with your orders")
                 }
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            if mine != nil {
+                HStack(spacing: 6) {
+                    CurveSwatch()
+                    Text("You")
+                }
+            }
+            Spacer()
+            if mine != nil {
+                Button("Sharpen") { if let mine { sharpenShape(from: mine, times: 1.25) } }
+                    .dottedLink
+                Button("Flatten") { if let mine { sharpenShape(from: mine, times: 1 / 1.25) } }
+                    .dottedLink
+                Button("Reset") { onMine(nil) }
+                    .dottedLink
+            }
         }
+        .font(.caption)
+        .foregroundStyle(OpineTheme.muted)
     }
 
     private var accessibilitySummary: String {
@@ -166,24 +266,44 @@ public struct DistributionChartView: View {
 
     // MARK: - Shaping gestures
 
-    /// A drag on the chart. The finger must rest 180 ms before it
-    /// shapes the curve, so a quick drag only probes and a swipe still
-    /// scrolls. Once the hold registers, the chart outlines itself and
-    /// the drag shapes the curve from where it leaves the dead zone.
+    /// A drag on the chart. Grabbing the handle shapes at once. Any
+    /// other drag must rest 180 ms before it shapes the curve, so a
+    /// quick drag only probes and a swipe still scrolls. Once the hold
+    /// registers, the chart outlines itself and the drag shapes the
+    /// curve from where it leaves the dead zone.
     private func dragGesture(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                guard let shape = mine ?? marketFit else {
-                    probe = price(at: value.location.x, width: width)
-                    return
-                }
                 if dragStart == nil {
                     let at = price(at: value.location.x, width: width)
+                    // The handle: a visible dot on the curve. Grabbing
+                    // it shapes at once — no hold, because the dot
+                    // itself is the affordance.
+                    if let shape = mine ?? marketFit,
+                       let center = handleCenter(width: width, height: Self.chartHeight),
+                       hypot(value.location.x - center.x, value.location.y - center.y) <= Self.handleHit {
+                        let curve = priceCurve(shape)
+                        let grabbed = handlePrice ?? marketPeakPrice
+                        let grab: Grab = curve.cdf(grabbed) < 0.2 ? .left
+                            : curve.cdf(grabbed) > 0.8 ? .right : .body
+                        dragStart = DragStart(
+                            x: value.location.x, y: value.location.y, from: shape,
+                            median: curve.quantile(0.5), grab: grab, at: grabbed,
+                            moved: false, handle: true)
+                        probe = grabbed
+                        armed = true
+                        onShapingChanged(true)
+                        return
+                    }
+                    guard let shape = mine ?? marketFit else {
+                        probe = at
+                        return
+                    }
                     let curve = priceCurve(shape)
                     let grab: Grab = curve.cdf(at) < 0.2 ? .left : curve.cdf(at) > 0.8 ? .right : .body
                     dragStart = DragStart(
                         x: value.location.x, y: value.location.y, from: shape,
-                        median: curve.quantile(0.5), grab: grab, at: at, moved: false)
+                        median: curve.quantile(0.5), grab: grab, at: at, moved: false, handle: false)
                     probe = at
                     holdTask = Task { @MainActor in
                         try? await Task.sleep(nanoseconds: Self.holdMs * 1_000_000)
@@ -234,6 +354,12 @@ public struct DistributionChartView: View {
         let plotWidth = width - left - right
         let span = plot.high - plot.low
         guard plotWidth > 0, span > 0 else { return }
+        // The readout and the handle follow the finger while shaping.
+        let fingerPrice = price(at: value.location.x, width: width)
+        probe = fingerPrice
+        if start.handle {
+            handlePrice = fingerPrice
+        }
         // Points across the chart, as a price.
         let pricePerPoint = span / Double(plotWidth)
         let dx = value.location.x - start.x
@@ -342,32 +468,36 @@ public struct DistributionChartView: View {
                 let lowest = densities.min() ?? bar.density
                 let highest = densities.max() ?? bar.density
                 let rect = CGRect(x: x(bar.from), y: y(highest), width: x(bar.to) - x(bar.from), height: max(1, y(lowest) - y(highest)))
-                context.fill(Path(rect), with: .color(.gray.opacity(0.35)))
+                context.fill(Path(rect), with: .color(OpineTheme.ink.opacity(0.2)))
             }
         }
 
-        // Bars: the chance of each price range divided by its width.
+        // Bars: the chance of each price range divided by its width,
+        // printed as the web's dots, clipped to each bar. Tail bars get
+        // the same dots fainter, inside a dashed rust outline.
         for bar in plot.bars {
             let rect = CGRect(x: x(bar.from) + 1, y: y(bar.density), width: max(0, x(bar.to) - x(bar.from) - 2), height: max(0, axisY - y(bar.density)))
+            context.saveGState()
+            context.clip(to: Path(rect))
+            drawDotPattern(context: &context, in: rect, alpha: bar.tail ? 0.45 : 1)
+            context.restoreGState()
             if bar.tail {
-                context.fill(Path(rect), with: .color(.pine.opacity(0.35)))
-                context.stroke(Path(rect), with: .color(.pine), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-            } else {
-                context.fill(Path(rect), with: .color(.pine))
+                context.stroke(Path(rect), with: .color(OpineTheme.tailStroke),
+                               style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
             }
         }
 
-        // The smooth curve through the bars.
+        // The smooth curve through the bars, in rust.
         if let line = plot.line {
             var path = Path()
             for (index, bucket) in line.enumerated() {
                 let point = CGPoint(x: x((bucket.lower + bucket.upper) / 2), y: y(bucket.density))
                 if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
             }
-            context.stroke(path, with: .color(.primary), lineWidth: 1.5)
+            context.stroke(path, with: .color(OpineTheme.cta), lineWidth: 2.2)
         }
 
-        // The user's curve.
+        // The user's curve, in blue.
         if let mine {
             let line = densityLine(priceCurve(mine), low: plot.low, high: plot.high)
             var path = Path()
@@ -375,7 +505,7 @@ public struct DistributionChartView: View {
                 let point = CGPoint(x: x((bucket.lower + bucket.upper) / 2), y: y(bucket.density))
                 if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
             }
-            context.stroke(path, with: .color(.pine), style: StrokeStyle(lineWidth: 2, dash: [6, 3]))
+            context.stroke(path, with: .color(OpineTheme.blue), lineWidth: 2.8)
         }
 
         // The market's shape if the resting orders filled.
@@ -389,47 +519,74 @@ public struct DistributionChartView: View {
                 if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
                 path.addLine(to: CGPoint(x: x(to), y: y(level)))
             }
-            context.stroke(path, with: .color(.pine), style: StrokeStyle(lineWidth: 1.5, dash: [2, 3]))
+            context.stroke(path, with: .color(OpineTheme.blue), style: StrokeStyle(lineWidth: 1.6, dash: [5, 3]))
         }
 
-        // "Now" marker.
+        // "Now" marker, in accent.
         if let now, now >= plot.low, now <= plot.high {
             let at = x(now)
             var dashed = Path()
             dashed.move(to: CGPoint(x: at, y: axisY))
             dashed.addLine(to: CGPoint(x: at, y: top))
-            context.stroke(dashed, with: .color(.secondary), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-            let label = Text("Now \(tryPrice(now))").font(.caption).foregroundStyle(.secondary)
+            context.stroke(dashed, with: .color(OpineTheme.accent), lineWidth: 2)
+            let label = Text("Now \(tryPrice(now))").font(.caption).fontWeight(.semibold).foregroundStyle(OpineTheme.accent)
             context.draw(label, at: CGPoint(x: min(max(at, left + 40), size.width - right - 40), y: top - 10), anchor: .center)
         }
 
-        // Probe line.
+        // Probe line, ink at half strength.
         if let probe, probe >= plot.low, probe <= plot.high {
             let at = x(probe)
             var line = Path()
             line.move(to: CGPoint(x: at, y: axisY))
             line.addLine(to: CGPoint(x: at, y: top))
-            context.stroke(line, with: .color(.secondary), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+            context.stroke(line, with: .color(OpineTheme.ink.opacity(0.5)), lineWidth: 1)
+        }
+
+        // The handle: a blue dot on the active curve, with a paper rim.
+        // Before any shaping it pulses on the market curve's peak.
+        if (mine ?? marketFit) != nil,
+           let center = handleCenter(width: size.width, height: size.height) {
+            if mine == nil {
+                let ringRadius: CGFloat = 11 + 10 * CGFloat(pulse)
+                let ring = Path(ellipseIn: CGRect(
+                    x: center.x - ringRadius, y: center.y - ringRadius,
+                    width: ringRadius * 2, height: ringRadius * 2))
+                context.stroke(ring, with: .color(OpineTheme.blue.opacity(0.45 * (1 - CGFloat(pulse)))),
+                               lineWidth: 2)
+                let label = Text("Drag the dot").font(.caption).foregroundStyle(OpineTheme.muted)
+                let below = center.y < 64
+                context.draw(label, at: CGPoint(
+                    x: min(max(center.x, left + 44), size.width - right - 44),
+                    y: center.y + (below ? 26 : -24)), anchor: .center)
+            }
+            let dot = Path(ellipseIn: CGRect(x: center.x - 8, y: center.y - 8, width: 16, height: 16))
+            context.fill(dot, with: .color(OpineTheme.blue))
+            context.stroke(dot, with: .color(OpineTheme.surface), lineWidth: 2)
         }
 
         // Axis and edge labels.
         var axis = Path()
         axis.move(to: CGPoint(x: left, y: axisY))
         axis.addLine(to: CGPoint(x: size.width - right, y: axisY))
-        context.stroke(axis, with: .color(.secondary), lineWidth: 1)
+        context.stroke(axis, with: .color(OpineTheme.axis), lineWidth: 1)
         let labelSpace: CGFloat = 64
         let every = max(1, Int(ceil(labelSpace / (plotWidth * CGFloat((plot.edges.last ?? 0) - (plot.edges.first ?? 0)) / CGFloat(span) / CGFloat(max(1, plot.edges.count - 1))))))
         for (index, edge) in plot.edges.enumerated() {
             guard index == plot.edges.count - 1 || index % every == 0 else { continue }
             let at = x(edge)
             let anchor: UnitPoint = at < 40 ? .leading : at > size.width - 40 ? .trailing : .center
-            let label = Text(tryPrice(edge)).font(.caption2).foregroundStyle(.secondary)
+            let label = Text(tryPrice(edge)).font(.caption2).foregroundStyle(OpineTheme.muted)
             context.draw(label, at: CGPoint(x: at, y: size.height - 12), anchor: anchor)
         }
     }
 }
 
-extension Color {
-    /// Opine's pine, as on the site.
-    static let pine = Color(red: 0.13, green: 0.45, blue: 0.28)
+/// A quiet word that acts: ink text with a dotted underline, as the
+/// web's Reset. The hover colour has no touch equivalent.
+private extension Button {
+    var dottedLink: some View {
+        self.font(.caption)
+            .foregroundStyle(OpineTheme.ink)
+            .underline(pattern: .dot)
+    }
 }

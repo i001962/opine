@@ -2,7 +2,10 @@ import SwiftUI
 
 /// The trade panel beside the chart: amount, Take or Rest, the stats,
 /// the profit and loss at every price, the orders, and the final button.
-/// Ported from `src/components/Trade.tsx`.
+/// Ported from `src/components/Trade.tsx`, in the web's Seurat styling
+/// from `src/app/globals.css`: the "Take $100 now" setup row, the
+/// tinted stats box with serif figures, the P&L drawing in the chart's
+/// own language, the ledger table, and the big rust button.
 ///
 /// Held quote (jango's rule): the orders, sizes, figures and the P&L
 /// line are prepared when the shape, amount or mode changes, every ten
@@ -57,93 +60,121 @@ public struct TradeView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            amountRow
-            modePicker
-            statsRow
-            pnlChart
+            setupRow
+            Text(mode == .take
+                 ? "Fills at the book's prices when you press, within your limit."
+                 : "Posts your own prices. You pay if someone sells to you.")
+                .font(.system(size: 14))
+                .foregroundStyle(OpineTheme.muted)
+            tradeViewBox
             if let refusal = prepared?.refusal {
                 refusalView(refusal)
             } else if let ready {
                 ordersView(ready)
                 buttonArea(ready)
             } else {
-                Text("Draw your shape to see where you profit.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                Button(mode == .take ? "Take now" : "Post resting orders") {}
-                    .buttonStyle(.borderedProminent)
-                    .disabled(true)
+                idleButton
             }
         }
         .onChange(of: amount) { pressed = false }
         .onChange(of: mode) { pressed = false }
     }
 
-    private var amountRow: some View {
-        HStack {
-            Text("Amount")
-            Spacer()
-            Text("$")
-                .foregroundStyle(.secondary)
-            TextField("100", text: Binding(
-                get: { amount },
-                set: { onAmount($0) }
-            ))
-            .keyboardType(.decimalPad)
-            .multilineTextAlignment(.trailing)
-            .frame(width: 110)
-            .textFieldStyle(.roundedBorder)
+    // MARK: - Setup
+
+    /// "Take $100 now": the mode is a dotted-underline menu in the
+    /// headline's type, the stake a plain field with one firm line
+    /// under it, a word space apart.
+    private var setupRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Menu {
+                Button("Take") { onMode(.take) }
+                Button("Rest") { onMode(.rest) }
+            } label: {
+                Text(mode == .take ? "Take" : "Rest")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(OpineTheme.ink)
+                    .underline(true, pattern: .dot, color: OpineTheme.muted)
+            }
+            HStack(spacing: 1) {
+                Text("$")
+                    .font(.system(size: 18, weight: .semibold))
+                TextField("100", text: Binding(
+                    get: { amount },
+                    set: { onAmount($0) }
+                ))
+                .keyboardType(.decimalPad)
+                .font(.system(size: 18, weight: .semibold))
+                .textFieldStyle(.plain)
+                .frame(width: CGFloat(max(2, amount.count)) * 11 + 6)
+                .multilineTextAlignment(.leading)
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(OpineTheme.ink).frame(height: 2)
+            }
+            Text(mode == .take ? "now" : "on the book")
+                .font(.system(size: 18))
+                .foregroundStyle(OpineTheme.ink)
         }
-        .font(.callout)
     }
 
-    private var modePicker: some View {
-        Picker("Trade", selection: Binding(
-            get: { mode },
-            set: { onMode($0) }
-        )) {
-            Text("Take").tag(TradeMode.take)
-            Text("Rest").tag(TradeMode.rest)
+    // MARK: - Stats and P&L
+
+    /// The figures and the profit drawing, in the chart's own language:
+    /// a faint tint inside a tan hairline, serif figures, printed dots,
+    /// the blue of "You".
+    private var tradeViewBox: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            statsRow
+            pnlChart
+            whereLine
         }
-        .pickerStyle(.segmented)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(OpineTheme.sunk.opacity(0.45))
+        .border(OpineTheme.line, width: 1)
     }
 
     private var statsRow: some View {
-        HStack(spacing: 24) {
-            VStack(alignment: .leading, spacing: 2) {
+        HStack {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(mode == .take ? "Max loss" : "Max loss if all fill")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(OpineTheme.muted)
                 if let ready {
                     let slip = mode == .take ? (takeLimit ?? ready.cost) - ready.cost : 0
                     Text(roundDollars(ready.maxLoss + slip))
-                        .font(.headline)
-                        .foregroundStyle(.red)
+                        .font(OpineTheme.serif(size: 26, weight: .semibold))
+                        .foregroundStyle(OpineTheme.lose)
                 } else {
                     Text(roundDollars(amountValue))
-                        .font(.headline)
-                        .foregroundStyle(.red)
-                }
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Max profit")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if let ready {
-                    Text(ready.maxProfit.isInfinite ? "No limit" : roundDollars(ready.maxProfit))
-                        .font(.headline)
-                        .foregroundStyle(.green)
-                } else {
-                    Text("?")
-                        .font(.headline)
-                        .foregroundStyle(.green)
+                        .font(OpineTheme.serif(size: 26, weight: .semibold))
+                        .foregroundStyle(OpineTheme.lose)
                 }
             }
             Spacer()
+            VStack(alignment: .trailing, spacing: 1) {
+                Text("Max profit")
+                    .font(.system(size: 12))
+                    .foregroundStyle(OpineTheme.muted)
+                if let ready {
+                    if ready.maxProfit.isInfinite {
+                        Text("No limit")
+                            .font(OpineTheme.serif(size: 26, weight: .semibold))
+                            .foregroundStyle(OpineTheme.win)
+                    } else {
+                        Text(roundDollars(ready.maxProfit))
+                            .font(OpineTheme.serif(size: 26, weight: .semibold))
+                            .foregroundStyle(ready.maxProfit < 0 ? OpineTheme.lose : OpineTheme.win)
+                    }
+                } else {
+                    Text("?")
+                        .font(OpineTheme.serif(size: 26, weight: .semibold))
+                        .foregroundStyle(OpineTheme.muted)
+                }
+            }
         }
     }
-
-    // MARK: - Profit and loss
 
     /// The prices the P&L line is drawn through: the chart's ends and
     /// every strike in the trade between them.
@@ -158,24 +189,18 @@ public struct TradeView: View {
     }
 
     private var pnlChart: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            GeometryReader { geometry in
-                Canvas { context, size in
-                    drawPnl(context: &context, size: size)
-                }
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            probe = price(at: value.location.x, width: geometry.size.width)
-                        }
-                )
+        GeometryReader { geometry in
+            Canvas { context, size in
+                drawPnl(context: &context, size: size)
             }
-            .frame(height: 180)
-            Text(pnlReadout)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .center)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        probe = price(at: value.location.x, width: geometry.size.width)
+                    }
+            )
         }
+        .frame(height: 150)
     }
 
     private func price(at x: CGFloat, width: CGFloat) -> Double {
@@ -185,12 +210,42 @@ public struct TradeView: View {
         return low + Double(fraction) * (high - low)
     }
 
-    private var pnlReadout: String {
-        guard let ready else { return "Profit and loss if the price ends there" }
-        let at = probe ?? now.map { min(max($0, low), high) } ?? (low + high) / 2
-        let value = ready.pnl(at)
-        let sign = value >= 0 ? "makes" : "loses"
-        return "\(tryPrice(at)) \(sign) \(dollars(abs(value)))"
+    private var whereLine: some View {
+        Group {
+            if let ready {
+                if let probe, probe >= low, probe <= high {
+                    let value = ready.pnl(probe)
+                    Text("At \(tryPrice(probe)) you \(value >= 0 ? "make" : "lose") ")
+                        + Text(roundDollars(abs(value))).bold()
+                        .foregroundStyle(value >= 0 ? OpineTheme.win : OpineTheme.lose)
+                } else {
+                    Text("Profit if it ends ")
+                        + Text(regionsText(ready)).bold().foregroundStyle(OpineTheme.ink)
+                }
+            } else {
+                Text("Draw your shape to see where you profit")
+            }
+        }
+        .font(.system(size: 13))
+        .foregroundStyle(OpineTheme.muted)
+    }
+
+    /// "above $48,017" — the prices where the trade makes money, as the
+    /// web's `trade-where` reads them from the prepared regions.
+    private func regionsText(_ ready: Prepared) -> String {
+        let text = ready.regions.map { region in
+            if region.from == nil, let to = region.to {
+                return "below \(tryPrice(to))"
+            }
+            if let from = region.from, region.to == nil {
+                return "above \(tryPrice(from))"
+            }
+            if let from = region.from, let to = region.to {
+                return "\(tryPrice(from)) to \(tryPrice(to))"
+            }
+            return ""
+        }.filter { !$0.isEmpty }.joined(separator: ", ")
+        return text.isEmpty ? "nowhere" : text
     }
 
     private func tryPrice(_ value: Double) -> String {
@@ -200,87 +255,115 @@ public struct TradeView: View {
     private func drawPnl(context: inout GraphicsContext, size: CGSize) {
         let left: CGFloat = 8
         let right: CGFloat = 8
-        let top: CGFloat = 24
-        let bottom: CGFloat = 28
-        let axisY = size.height - bottom
-        let plotWidth = size.width - left - right
-        let plotHeight = axisY - top
+        let top: CGFloat = 12
+        let bottom: CGFloat = size.height - 12
         let span = high - low
         guard span > 0 else { return }
         func x(_ value: Double) -> CGFloat {
-            left + CGFloat((value - low) / span) * plotWidth
+            left + CGFloat((value - low) / span) * (size.width - left - right)
         }
         let values = marks.map { ready?.pnl($0) ?? 0 }
-        let ceiling = max(0, values.max() ?? 0)
+        // A long shot's profit is cut off at eight times the cost, so
+        // the loss stays visible.
+        let rawCeiling = values.max() ?? 0
+        let ceiling: Double
+        if let ready {
+            ceiling = max(1, min(rawCeiling, max(ready.cost, ready.maxLoss) * 8))
+        } else {
+            ceiling = 1
+        }
         let floor = min(0, values.min() ?? 0)
-        let range = ceiling - floor
         func y(_ value: Double) -> CGFloat {
-            guard range > 0 else { return axisY - plotHeight / 2 }
-            return axisY - CGFloat((value - floor) / range) * plotHeight
+            guard ceiling - floor > 0 else { return (top + bottom) / 2 }
+            return top + CGFloat((ceiling - min(ceiling, value)) / (ceiling - floor)) * (bottom - top)
+        }
+
+        // The area under the line, printed with the big chart's dots —
+        // win green above the zero line, lose red below it.
+        if let ready {
+            var area = Path()
+            area.move(to: CGPoint(x: x(low), y: y(0)))
+            for (index, price) in marks.enumerated() {
+                let point = CGPoint(x: x(price), y: y(values[index]))
+                if index == 0 { area.move(to: point) } else { area.addLine(to: point) }
+            }
+            area.addLine(to: CGPoint(x: x(high), y: y(0)))
+            area.closeSubpath()
+            context.saveGState()
+            context.clip(to: area)
+            context.clip(to: Path(CGRect(x: 0, y: 0, width: size.width, height: y(0))))
+            drawPnlDots(context: &context, in: CGRect(origin: .zero, size: size),
+                        color: OpineTheme.win, alpha: 0.55)
+            context.restoreGState()
+            context.saveGState()
+            context.clip(to: area)
+            context.clip(to: Path(CGRect(x: 0, y: y(0), width: size.width, height: size.height - y(0))))
+            drawPnlDots(context: &context, in: CGRect(origin: .zero, size: size),
+                        color: OpineTheme.lose, alpha: 0.5)
+            context.restoreGState()
         }
 
         // Zero line.
         var zero = Path()
         zero.move(to: CGPoint(x: left, y: y(0)))
         zero.addLine(to: CGPoint(x: size.width - right, y: y(0)))
-        context.stroke(zero, with: .color(.secondary), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+        context.stroke(zero, with: .color(OpineTheme.axis), lineWidth: 1)
 
-        // The P&L line.
+        // The P&L line, in the blue of "You".
         if ready != nil {
             var path = Path()
             for (index, price) in marks.enumerated() {
                 let point = CGPoint(x: x(price), y: y(values[index]))
                 if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
             }
-            context.stroke(path, with: .color(.primary), lineWidth: 1.5)
+            context.stroke(path, with: .color(OpineTheme.blue), lineWidth: 2.4)
+        }
+
+        // "Now" marker, in accent.
+        if let now, now >= low, now <= high {
+            let at = x(now)
+            var line = Path()
+            line.move(to: CGPoint(x: at, y: top))
+            line.addLine(to: CGPoint(x: at, y: bottom))
+            context.stroke(line, with: .color(OpineTheme.accent), lineWidth: 1.5)
         }
 
         // Probe line and dot.
         if let probe, probe >= low, probe <= high, let ready {
             let at = x(probe)
             var line = Path()
-            line.move(to: CGPoint(x: at, y: axisY))
-            line.addLine(to: CGPoint(x: at, y: top))
-            context.stroke(line, with: .color(.secondary), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
-            let dot = Path(ellipseIn: CGRect(x: at - 3, y: y(ready.pnl(probe)) - 3, width: 6, height: 6))
-            context.fill(dot, with: .color(.primary))
+            line.move(to: CGPoint(x: at, y: top))
+            line.addLine(to: CGPoint(x: at, y: bottom))
+            context.stroke(line, with: .color(OpineTheme.ink.opacity(0.45)), lineWidth: 1)
+            let dot = Path(ellipseIn: CGRect(x: at - 7, y: y(ready.pnl(probe)) - 7, width: 14, height: 14))
+            context.fill(dot, with: .color(OpineTheme.blue))
+            context.stroke(dot, with: .color(OpineTheme.surface), lineWidth: 2)
         }
 
-        // "Now" marker.
-        if let now, now >= low, now <= high {
-            let at = x(now)
-            var dashed = Path()
-            dashed.move(to: CGPoint(x: at, y: axisY))
-            dashed.addLine(to: CGPoint(x: at, y: top))
-            context.stroke(dashed, with: .color(.secondary), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+        // Labels: the ceiling at the top left, $0 above the zero line,
+        // the floor at the bottom left where it has room.
+        if let ready {
+            let capped = ceiling < rawCeiling || ready.maxProfit.isInfinite
+            let ceilingLabel = Text("\(roundDollars(ceiling))\(capped ? " or more" : "")")
+                .font(.caption2).foregroundStyle(OpineTheme.muted)
+            context.draw(ceilingLabel, at: CGPoint(x: left + 6, y: top + 20), anchor: .leading)
+            let zeroLabel = Text("$0").font(.caption2).foregroundStyle(OpineTheme.muted)
+            context.draw(zeroLabel, at: CGPoint(x: left + 6, y: y(0) - 6), anchor: .leading)
+            if bottom - y(0) > 28 {
+                let floorLabel = Text(roundDollars(floor)).font(.caption2).foregroundStyle(OpineTheme.muted)
+                context.draw(floorLabel, at: CGPoint(x: left + 6, y: bottom - 5), anchor: .leading)
+            }
         }
-
-        // Axis and labels.
-        var axis = Path()
-        axis.move(to: CGPoint(x: left, y: axisY))
-        axis.addLine(to: CGPoint(x: size.width - right, y: axisY))
-        context.stroke(axis, with: .color(.secondary), lineWidth: 1)
-        let rising = ready.map { $0.pnl(high) > $0.pnl(0) } ?? false
-        let ceilingLabel = Text(rising ? "or more" : dollars(ceiling)).font(.caption2).foregroundStyle(.secondary)
-        context.draw(ceilingLabel, at: CGPoint(x: size.width - right, y: top - 10), anchor: .trailing)
-        let floorLabel = Text(dollars(floor)).font(.caption2).foregroundStyle(.secondary)
-        context.draw(floorLabel, at: CGPoint(x: size.width - right, y: axisY + 2), anchor: .trailing)
-        let zeroLabel = Text("$0").font(.caption2).foregroundStyle(.secondary)
-        context.draw(zeroLabel, at: CGPoint(x: left, y: y(0) - 8), anchor: .leading)
-        let lowLabel = Text(tryPrice(low)).font(.caption2).foregroundStyle(.secondary)
-        context.draw(lowLabel, at: CGPoint(x: left, y: size.height - 12), anchor: .leading)
-        let highLabel = Text(tryPrice(high)).font(.caption2).foregroundStyle(.secondary)
-        context.draw(highLabel, at: CGPoint(x: size.width - right, y: size.height - 12), anchor: .trailing)
     }
 
     // MARK: - Refusal, orders, button
 
     private func refusalView(_ refusal: RefusalKind) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        HStack(spacing: 12) {
             Text(refusalText(refusal))
                 .font(.callout)
             Button("Try again") { onRequote() }
-                .buttonStyle(.bordered)
+                .buttonStyle(OpineQuietStyle())
         }
     }
 
@@ -297,68 +380,97 @@ public struct TradeView: View {
         }
     }
 
+    /// A small ledger: quiet headings, a hairline between rows, figures
+    /// set right so they line up.
     private func ordersView(_ ready: Prepared) -> some View {
         DisclosureGroup("\(ready.legs.count) order\(ready.legs.count == 1 ? "" : "s"), \(dollars(ready.fees)) in fees") {
-            VStack(alignment: .leading, spacing: 6) {
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 0) {
+                GridRow {
+                    Text("Side")
+                    Text("Option")
+                    Text("Amount").gridColumnAlignment(.trailing)
+                    Text("Price").gridColumnAlignment(.trailing)
+                }
+                .font(.caption)
+                .foregroundStyle(OpineTheme.muted)
+                GridRow {
+                    Rectangle().fill(OpineTheme.ink).frame(height: 1)
+                        .gridCellColumns(4)
+                }
                 ForEach(ready.legs.indices, id: \.self) { index in
-                    orderRow(ready.legs[index])
+                    let leg = ready.legs[index]
+                    GridRow(alignment: .center) {
+                        Text(leg.side == .buy ? "Buy" : "Sell")
+                            .bold()
+                            .foregroundStyle(leg.side == .buy ? OpineTheme.win : OpineTheme.lose)
+                        Text("\(tryPrice(leg.option.strike)) \(leg.option.type == .call ? "call" : "put")")
+                        VStack(alignment: .trailing, spacing: 0) {
+                            Text(formatAmount(leg.amount))
+                            if leg.thin {
+                                Text("More than the book shows")
+                                    .font(.caption2)
+                                    .foregroundStyle(OpineTheme.lose)
+                            }
+                        }
+                        .gridColumnAlignment(.trailing)
+                        Text(formatPriceColumn(leg.price))
+                            .gridColumnAlignment(.trailing)
+                    }
+                    .padding(.vertical, 7)
+                    GridRow {
+                        Rectangle().fill(OpineTheme.line).frame(height: 1)
+                            .gridCellColumns(4)
+                    }
                 }
             }
             .font(.callout)
         }
     }
 
-    private func orderRow(_ leg: Leg) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text(leg.side == .buy ? "Buy" : "Sell").bold()
-                Text(leg.option.name ?? "\(tryPrice(leg.option.strike)) \(leg.option.type == .call ? "call" : "put")")
-                Spacer()
-                Text(formatAmount(leg.amount))
-            }
-            HStack {
-                Text("at \(formatOptionPrice(leg.price))")
-                Spacer()
-                Text("\(dollars(leg.fee)) fee")
-                    .foregroundStyle(.secondary)
-            }
-            if leg.thin {
-                Text("More than the book shows")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            }
-        }
+    private var idleButton: some View {
+        Button(mode == .take ? "Take now" : "Post resting orders") {}
+            .disabled(true)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(OpineTheme.muted)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .overlay(Rectangle().stroke(OpineTheme.line, lineWidth: 1))
     }
 
     private func buttonArea(_ ready: Prepared) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             if mode == .take {
                 if let liveCost, let limit = takeLimit, liveCost <= limit {
                     Button("Take now for \(dollars(liveCost))") { pressed = true }
-                        .buttonStyle(.borderedProminent)
-                    Text("The price moves with the market. You never pay more than \(dollars(limit)).")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .buttonStyle(OpineCTAStyle())
+                    Group {
+                        if pressed {
+                            Text("Trading is not connected yet. Nothing was sent.")
+                        } else {
+                            Text("The price moves with the market. You never pay more than ")
+                                + Text(dollars(limit)).bold().foregroundStyle(OpineTheme.ink)
+                        }
+                    }
+                    .font(.system(size: 14))
+                    .foregroundStyle(OpineTheme.muted)
                 } else {
                     Button("Update prices") { onRequote() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(OpineQuietStyle())
                     Text(liveCost == nil
-                        ? "The book no longer shows enough size for these orders."
-                        : "The book has moved past the most this trade can cost.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        ? "The book has thinned out under these orders."
+                        : "The book moved past your \(dollars(takeLimit ?? ready.cost)) limit.")
+                        .font(.system(size: 14))
+                        .foregroundStyle(OpineTheme.muted)
                 }
             } else {
                 Button("Post \(ready.legs.count) resting order\(ready.legs.count == 1 ? "" : "s")") { pressed = true }
-                    .buttonStyle(.borderedProminent)
-                Text("These orders rest at your own fair price, a tick under the ask.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if pressed {
-                Text("Trading is not connected yet. Nothing was sent.")
-                    .font(.callout)
-                    .foregroundStyle(.orange)
+                    .buttonStyle(OpineCTAStyle())
+                if pressed {
+                    Text("Trading is not connected yet. Nothing was sent.")
+                        .font(.system(size: 14))
+                        .foregroundStyle(OpineTheme.muted)
+                }
             }
         }
     }
@@ -391,7 +503,11 @@ public struct TradeView: View {
         return formatted
     }
 
-    private func formatOptionPrice(_ value: Double) -> String {
-        String(format: "%.\(priceDecimals)f", value)
+    /// The price column: grouped dollars with as many decimals as the
+    /// tick needs, as the web's `toLocaleString` renders it.
+    private func formatPriceColumn(_ value: Double) -> String {
+        let formatted = String(format: "%.\(priceDecimals)f", value)
+        let parts = formatted.split(separator: ".")
+        return "$\(grouped(String(parts[0]))).\(parts.count > 1 ? parts[1] : "00")"
     }
 }

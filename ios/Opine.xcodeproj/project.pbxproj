@@ -20,6 +20,7 @@
 		75E18172EC95984BC8A4EAD1 /* Ranges.swift in Sources */ = {isa = PBXBuildFile; fileRef = F861ACDDF2439390893166B3 /* Ranges.swift */; };
 		C9D8EA52C9454A0CA76BB1DB /* Orders.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AD2BC5A5EC343A1AD780733 /* Orders.swift */; };
 		166B7090ABB047749575BD00 /* TradeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 173D2FD0890645BA864B055D /* TradeView.swift */; };
+		16BB602A844745E490855999 /* OpineTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16138E3DC947427A915FF091 /* OpineTheme.swift */; };
 		7D1DBA83F5517888388F38D2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F4520D96AC0EDB42E750BB2B /* Assets.xcassets */; };
 		0ADF27BB3647EE69621AB327 /* OpineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 767A95EC21F210D106F0A9B1 /* OpineTests.swift */; };
 		4E674F2B02F984DBAF36AED5 /* eth-20261225-tickers.json in Resources */ = {isa = PBXBuildFile; fileRef = 84CE1C317A002EB454DDBD24 /* eth-20261225-tickers.json */; };
@@ -43,6 +44,7 @@
 		F861ACDDF2439390893166B3 /* Ranges.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Ranges.swift; sourceTree = "<group>"; };
 		6AD2BC5A5EC343A1AD780733 /* Orders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Orders.swift; sourceTree = "<group>"; };
 		173D2FD0890645BA864B055D /* TradeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TradeView.swift; sourceTree = "<group>"; };
+		16138E3DC947427A915FF091 /* OpineTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpineTheme.swift; sourceTree = "<group>"; };
 		F4520D96AC0EDB42E750BB2B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		767A95EC21F210D106F0A9B1 /* OpineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpineTests.swift; sourceTree = "<group>"; };
 		84CE1C317A002EB454DDBD24 /* eth-20261225-tickers.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = eth-20261225-tickers.json; sourceTree = "<group>"; };
@@ -76,7 +78,7 @@
 		};
 		1EFF1ADC31DA5FC5134A655B /* Opine */ = {
 			isa = PBXGroup;
-			children = (587A5081FF406769211BCBA3 /* OpineApp.swift */, F49933B2A32D31EFCFB077CA /* ContentView.swift */, 1F276DF8DDA1C61073444BF2 /* CoverView.swift */, F5B8FBE18E67FA2646AD72F8 /* MarketView.swift */, 134343010FC7008D375EF48F /* DistributionChartView.swift */, 173D2FD0890645BA864B055D /* TradeView.swift */, 235F8406DDD3B1E290F6FF90 /* MiniChartView.swift */, 0057ECB593BEDF7AD890A127 /* DeriveClient.swift */, A1233F7DDAEFE670E4607CB0 /* LiveSocket.swift */, C822B11EEFFFC81258AF1CC2 /* Domain */, F4520D96AC0EDB42E750BB2B /* Assets.xcassets */, );
+			children = (587A5081FF406769211BCBA3 /* OpineApp.swift */, F49933B2A32D31EFCFB077CA /* ContentView.swift */, 1F276DF8DDA1C61073444BF2 /* CoverView.swift */, F5B8FBE18E67FA2646AD72F8 /* MarketView.swift */, 134343010FC7008D375EF48F /* DistributionChartView.swift */, 173D2FD0890645BA864B055D /* TradeView.swift */, 235F8406DDD3B1E290F6FF90 /* MiniChartView.swift */, 16138E3DC947427A915FF091 /* OpineTheme.swift */, 0057ECB593BEDF7AD890A127 /* DeriveClient.swift */, A1233F7DDAEFE670E4607CB0 /* LiveSocket.swift */, C822B11EEFFFC81258AF1CC2 /* Domain */, F4520D96AC0EDB42E750BB2B /* Assets.xcassets */, );
 			name = Opine;
 			path = Opine;
 			sourceTree = "<group>";
@@ -194,7 +196,7 @@
 		8B8B736AC5A9A7253869835A /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (CD24CA411898269BA340F9BE /* OpineApp.swift in Sources */, 8C9155BE6CFAC86E5231C0A3 /* ContentView.swift in Sources */, 866BA80C937B3CC13B206991 /* CoverView.swift in Sources */, D2B2577C36EA094D6EABED0E /* MarketView.swift in Sources */, F8FAFB8F782B81507C61EA41 /* DistributionChartView.swift in Sources */, 166B7090ABB047749575BD00 /* TradeView.swift in Sources */, 6DF953A09FB96427E8645A08 /* MiniChartView.swift in Sources */, 2CBA280446C02E9D2D4EE761 /* DeriveClient.swift in Sources */, D2EDA451D0D60D2821C4921D /* LiveSocket.swift in Sources */, 5E3977094BBECB92EDC81823 /* Metalog.swift in Sources */, 6C55360C94918EF7CFB4E02C /* Implied.swift in Sources */, 75E18172EC95984BC8A4EAD1 /* Ranges.swift in Sources */, C9D8EA52C9454A0CA76BB1DB /* Orders.swift in Sources */, );
+			files = (CD24CA411898269BA340F9BE /* OpineApp.swift in Sources */, 8C9155BE6CFAC86E5231C0A3 /* ContentView.swift in Sources */, 866BA80C937B3CC13B206991 /* CoverView.swift in Sources */, D2B2577C36EA094D6EABED0E /* MarketView.swift in Sources */, F8FAFB8F782B81507C61EA41 /* DistributionChartView.swift in Sources */, 166B7090ABB047749575BD00 /* TradeView.swift in Sources */, 16BB602A844745E490855999 /* OpineTheme.swift in Sources */, 6DF953A09FB96427E8645A08 /* MiniChartView.swift in Sources */, 2CBA280446C02E9D2D4EE761 /* DeriveClient.swift in Sources */, D2EDA451D0D60D2821C4921D /* LiveSocket.swift in Sources */, 5E3977094BBECB92EDC81823 /* Metalog.swift in Sources */, 6C55360C94918EF7CFB4E02C /* Implied.swift in Sources */, 75E18172EC95984BC8A4EAD1 /* Ranges.swift in Sources */, C9D8EA52C9454A0CA76BB1DB /* Orders.swift in Sources */, );
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		487B836C265B2E499B0D98E9 /* Sources */ = {
