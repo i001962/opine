@@ -8,7 +8,7 @@ import { sharesFromHeld, type HeldLeg, type Specs } from '@/domain/orders'
 import { fitShares, formatPrice, rangeEdges } from '@/domain/ranges'
 import type { Position } from '@/lib/account'
 import { client, current, restore, watch } from '@/lib/session'
-import { TRADING, fullDay, parseChain, until, type Expiry, type Tickers } from '@/lib/derive-wire'
+import { TRADING, depth, fullDay, parseChain, until, type Expiry, type Tickers } from '@/lib/derive-wire'
 import { useLiveTickers } from '@/lib/live'
 import { DistributionChart } from './DistributionChart'
 
@@ -103,7 +103,7 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, specs,
     {read?.implied && expiry && <section className="market">
       {/* A shape resting mostly on Derive's model, not on orders, is said up front; the rest waits in the details. */}
       {read.implied.quoted * 2 < read.implied.strikes && <p className="facts"><strong>Thin book: {read.implied.quoted} of {read.implied.strikes} strikes have both a bid and an ask.</strong></p>}
-      <DistributionChart note={`Settles on ${fullDay.format(expiry.at * 1000)}, ${clock.format(expiry.at * 1000).slice(0, 5)} UTC.`} ranges={read.implied.ranges} shares={read.implied.shares} now={read.chain.spot || undefined} band={read.band} mine={mine} onMine={next => setMine(next ?? base)} held={held} base={base} onTraded={() => setTimeout(reload, 3_000)} book={read.chain.quotes} specs={specs} reprice={read.reprice} forward={read.chain.forward} years={read.chain.years}>
+      <DistributionChart note={`Settles on ${fullDay.format(expiry.at * 1000)}, ${clock.format(expiry.at * 1000).slice(0, 5)} UTC.`} depth={first && `${depth(first).open} open interest, ${depth(first).traded} traded today`} ranges={read.implied.ranges} shares={read.implied.shares} now={read.chain.spot || undefined} band={read.band} mine={mine} onMine={next => setMine(next ?? base)} held={held} base={base} onTraded={() => setTimeout(reload, 3_000)} book={read.chain.quotes} specs={specs} reprice={read.reprice} forward={read.chain.forward} years={read.chain.years}>
       {children}
       <details className="method">
         <summary>How it works</summary>

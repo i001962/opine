@@ -249,7 +249,8 @@ body:has(.cover) main { padding-top: 0; }
 .other-dates { margin-block: 28px 20px; }
 .other-dates .cover-date { font-size: 18px; margin-bottom: 12px; }
 /* The chart above already says the price now, and the cards are narrower here. */
-.other-dates .cover-card-head span { display: none; }
+.other-dates .cover-card-head i { display: none; }
+.cover-card-head i { font-style: normal; }
 .other-dates .cover-card-head b { font-size: 20px; }
 .cover-absent { margin: 18px 0 0; font-size: 13px; color: var(--muted); }
 .cover-absent a { color: var(--ink); text-underline-offset: 2px; }

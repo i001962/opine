@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { change, costNow, partOf, decompose, holding, prepare, sharesFromHeld, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type HeldLeg, type Knot } from '@/domain/orders'
 import { byOrderliness, impliedDistribution, normalCdf, sharesWithBids, type OptionQuote } from '@/domain/implied'
 import { CURVE_TOLERANCE, curveFromShares, curveGap, fitShares, LOOSEST_CURVE, lean, middlePrice, movedShareAtOrAbove, peak, tilt, priceCurve, rangeEdges, rangesFromBoundaries, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
-import { parseChain, parseExpiries } from '@/lib/derive-wire'
+import { depth, parseChain, parseExpiries } from '@/lib/derive-wire'
 
 const flat = (strikes: number[], iv: number): OptionQuote[] => strikes.map(strike => ({ strike, type: 'C', bidIv: iv - .01, askIv: iv + .01, markIv: iv }))
 
@@ -386,3 +386,10 @@ it('approximates a ragged book with a curve, never further than the loose limit'
   }
 })
 
+
+describe('depth', () => {
+  it('prices open interest at the asset price and adds up the day\'s trading', () => {
+    expect(depth({ a: { I: '2000', stats: { oi: '10', v: '5000' } }, b: { I: '2000', stats: { oi: '5', v: '1000' } }, c: { I: '2000' } }))
+      .toEqual({ open: '$30K', traded: '$6K' })
+  })
+})

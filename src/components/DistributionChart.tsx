@@ -15,6 +15,8 @@ type Props = {
   children?: ReactNode
   /** One line of fact about the market, shown first in the legend. */
   note?: string
+  /** How much money stands behind these odds, as one line under the note. */
+  depth?: string
   ranges: RangeBin[]
   /** Probability per range. */
   shares: number[]
@@ -48,7 +50,7 @@ export function DistributionChart(props: Props) {
   return <Chart {...props} {...held} onShaping={on => setHeld(on ? { ranges: props.ranges, shares: props.shares, now: props.now, band: props.band } : null)} />
 }
 
-function Chart({ note, ranges, shares, now, band, mine, onMine, book, specs, reprice, forward, years, held: holdings, base, onTraded, onShaping, children }: Props & { onShaping: (on: boolean) => void }) {
+function Chart({ note, depth, ranges, shares, now, band, mine, onMine, book, specs, reprice, forward, years, held: holdings, base, onTraded, onShaping, children }: Props & { onShaping: (on: boolean) => void }) {
   const drag = useRef<{ x: number; y: number; width: number; moved: boolean; armed: boolean; timer?: ReturnType<typeof setTimeout>; from: Coefficients; median: number; grab: 'body' | 'left' | 'right'; at: number } | null>(null)
   // A finger must rest on the chart for a moment before it shapes the curve, so a swipe still scrolls the page.
   const HOLD_MS = 180
@@ -321,6 +323,7 @@ function Chart({ note, ranges, shares, now, band, mine, onMine, book, specs, rep
       </svg>
     <div className="distribution-legend">
       {note && <span className="chart-note">{note}</span>}
+      {depth && <span className="chart-note">{depth}</span>}
       {reading && <b className="chart-read">{formatPrice(reading.at)}: {reading.sides.below} below, {reading.sides.above} above{reading.mineAbove !== undefined && `. You say ${formatChance(reading.mineAbove)} above`}</b>}
       <span className="distribution-crowd">Market</span>
       {bars.some(bar => bar.tail) && <span className="distribution-tail">Past the last strike</span>}

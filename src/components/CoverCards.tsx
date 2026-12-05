@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useMemo } from 'react'
 import { impliedDistribution } from '@/domain/implied'
 import { formatPrice, rangeEdges } from '@/domain/ranges'
-import { parseChain, type Tickers } from '@/lib/derive-wire'
+import { depth, parseChain, type Tickers } from '@/lib/derive-wire'
 import { useLiveTickers } from '@/lib/live'
 import { MiniChart } from './MiniChart'
 
@@ -28,7 +28,7 @@ export function CoverCards({ cards }: { cards: Card[] }) {
   return <ul className="cover-grid">
     {shown.map(({ card, implied, spot }) => <li key={card.id}>
       <Link className="cover-card" href={card.href} aria-current={card.current ? 'page' : undefined}>
-        <span className="cover-card-head"><b>{card.title}</b>{spot !== undefined && <span>Now {formatPrice(spot)}</span>}</span>
+        <span className="cover-card-head"><b>{card.title}</b><span>{spot !== undefined && <i>Now {formatPrice(spot)}, </i>}{depth(card.tickers).open} open</span></span>
         <MiniChart id={`mini-${card.id}`} ranges={implied.ranges} shares={implied.shares} now={spot} />
       </Link>
     </li>)}
