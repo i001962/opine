@@ -3,7 +3,7 @@ import Foundation
 /// Range helpers from Metalog's `ranges.ts`, with prices in place of
 /// percentage changes. Ported from `src/domain/ranges.ts`.
 
-public struct RangeBin: Equatable, Hashable {
+public struct RangeBin: Equatable, Hashable, Sendable {
     public let tierId: Int
     /// nil means the range includes the entire lower or upper tail.
     public let lower: Double?

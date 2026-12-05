@@ -4,13 +4,13 @@ import Foundation
 /// from `src/domain/implied.ts`. The chance of ending above a strike is
 /// minus the slope of the call price across strikes.
 
-public enum OptionType: String {
+public enum OptionType: String, Sendable {
     case call = "C"
     case put = "P"
 }
 
 /// One option's implied vols as decimals (0.7 is 70%); 0 means that side is missing.
-public struct OptionQuote {
+public struct OptionQuote: Sendable {
     public let strike: Double
     public let type: OptionType
     public let bidIv: Double
@@ -32,7 +32,7 @@ public struct OptionQuote {
     }
 }
 
-public struct Chain {
+public struct Chain: Sendable {
     /// Forward price for the expiry.
     public let forward: Double
     /// Index (spot) price now.
@@ -48,7 +48,7 @@ public struct Chain {
     }
 }
 
-public struct Implied {
+public struct Implied: Sendable {
     public let ranges: [RangeBin]
     /// Probability per range, summing to 1.
     public let shares: [Double]

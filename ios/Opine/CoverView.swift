@@ -4,7 +4,7 @@ import SwiftUI
 /// Ported from `src/components/Cover.tsx` and `CoverCards.tsx`.
 /// Only books a curve fits are shown, because only those can be drawn on.
 /// ETH and BTC lead, then the most orderly books.
-public struct CoverCard: Identifiable {
+public struct CoverCard: Identifiable, Sendable {
     public let asset: String
     public var ranges: [RangeBin]
     public var shares: [Double]
@@ -67,7 +67,7 @@ public final class CoverViewModel: ObservableObject {
             let now = Date().timeIntervalSince1970
             let far = choices.filter { $0.at - now >= week }
             let pool = far.isEmpty ? choices : far
-            let expiry = dates[wantedDate]?.expiry
+            let expiry = wantedDate.flatMap { dates[$0]?.expiry }
                 ?? pool.reduce(nil as Expiry?) { best, item in
                     guard let best else { return item }
                     return (dates[best.date]?.count ?? 0) >= (dates[item.date]?.count ?? 0) ? best : item

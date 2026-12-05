@@ -17,7 +17,7 @@ public let deriveWS = "wss://api.derive.xyz/v3/ws"
 private let yearMs = 365.0 * 24 * 60 * 60 * 1000
 
 /// `date` is Derive's YYYYMMDD expiry code; `at` is the settlement time in unix seconds.
-public struct Expiry: Equatable, Hashable {
+public struct Expiry: Equatable, Hashable, Sendable {
     public let date: String
     public let at: Double
     public init(date: String, at: Double) { self.date = date; self.at = at }
@@ -74,7 +74,7 @@ private struct FlexibleString: Decodable {
 
 /// The ticker fields this app reads. `b` and `a` are the best bid and ask
 /// prices, `B` and `A` their sizes, `M` the mark price.
-public struct Ticker: Decodable {
+public struct Ticker: Decodable, Sendable {
     public let t: Double?
     public let index: String?
     public let b: String?
@@ -84,7 +84,7 @@ public struct Ticker: Decodable {
     public let mark: String?
     public let optionPricing: OptionPricing?
 
-    public struct OptionPricing: Decodable {
+    public struct OptionPricing: Decodable, Sendable {
         public let i: String?
         public let bi: String?
         public let ai: String?
@@ -118,7 +118,7 @@ public struct Ticker: Decodable {
 
 public typealias Tickers = [String: Ticker]
 
-public struct Instrument: Decodable {
+public struct Instrument: Decodable, Sendable {
     public let instrumentName: String
     public let isActive: Bool
     public let optionExpiry: Double?
