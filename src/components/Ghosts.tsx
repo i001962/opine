@@ -31,7 +31,7 @@ export function MarketGhost({ asset, expiry }: { asset: string; expiry?: string 
     <div className="chart-layout" data-side="true" aria-hidden="true">
       <div className="chart-main"><div className="ghost ghost-chart"><Bell className="ghost-bell" /></div></div>
       <div className="chart-side">
-        <h2>Make your move</h2>
+        <h2>What do you think?</h2>
         <span className="ghost ghost-bar" style={{ width: 150, height: 14 }} />
         <span className="ghost ghost-bar" style={{ display: 'block', width: 190, height: 26, marginTop: 22 }} />
         <span className="ghost ghost-bar" style={{ display: 'block', width: '100%', height: 176, marginTop: 34 }} />
