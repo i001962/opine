@@ -58,6 +58,20 @@ export async function Cover({ wanted }: { wanted?: string }) {
   </>
 }
 
+/** An asset with no date in focus: just its gallery of dates. */
+export async function AssetDates({ wanted }: { wanted: string }) {
+  let assets: string[]
+  try { assets = await listAssets() } catch (error) { return <><h1>Where will it be?</h1><p className="error" role="alert">{message(error)}</p></> }
+  const asset = assets.find(item => item === wanted) ?? assets[0]
+  const expiries = await readAsset(asset).then(read => read.expiries, () => [])
+  return <>
+    <h1>Where will{' '}
+      <Pick key={asset} label="Asset" value={asset} options={assets.map(item => ({ value: item, text: item, href: `/?asset=${item}&expiry=all` }))} /> be?
+    </h1>
+    {expiries.length ? <Dates asset={asset} expiries={expiries} /> : <p className="error" role="alert">Derive lists no {asset} option dates right now.</p>}
+  </>
+}
+
 /** Under an asset's chart: its odds for every date it trades, the one on the chart marked. Each card opens that date's chart. */
 export async function Dates({ asset, expiries, current }: { asset: string; expiries: Expiry[]; current?: string }) {
   const cards = (await Promise.all(expiries.map(async expiry => {
@@ -71,7 +85,7 @@ export async function Dates({ asset, expiries, current }: { asset: string; expir
   if (!cards.length) return null
   const now = serverNow()
   return <section className="other-dates">
-    <h2 className="cover-date">How about {asset} on other dates?</h2>
+    {current && <h2 className="cover-date">How about {asset} on other dates?</h2>}
     <CoverCards shared cards={cards.map(({ expiry, tickers }) => ({ id: expiry.date, title: `In ${until(expiry.at, now)}`, href: `/?asset=${asset}&expiry=${expiry.date}`, prefix: `${asset}-${expiry.date}-`, at: expiry.at, tickers, current: expiry.date === current }))} />
   </section>
 }
