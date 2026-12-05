@@ -192,7 +192,12 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
     const at = probe ?? middlePrice(ranges, shares, market, low, high)
     return { at, sides: chanceEitherSide(ranges, shares, market, at), mineAbove: own?.above?.(at, 0) }
   })() : null
-  return <div className="chart-layout" data-side={onMine ? 'true' : undefined}>
+  // The side panel is a narrow prompt until a first shape is let go of (widening under a dragging hand would move the
+  // chart it is drawing on), then stays wide until the shape is reset.
+  const [drawn, setDrawn] = useState(false)
+  if (drawn !== (!!mine && (drawn || !shaping))) setDrawn(!drawn)
+  const open = drawn || changing
+  return <div className="chart-layout" data-side={onMine ? 'true' : undefined} data-open={open ? 'true' : undefined}>
     <div className="chart-main">
     <div className="chart-frame">
       <svg ref={element} className="chart" data-editing={shape ? 'true' : undefined} data-held={held ? 'true' : undefined} viewBox={`0 0 ${width} ${HEIGHT}`} role="img" aria-label="Probability distribution of the price at expiry" tabIndex={0} aria-describedby={descriptionId}
@@ -325,7 +330,7 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
       <h2>{changing ? 'Change your position' : 'What do you think?'}</h2>
       <p className="hint">{shape ? <><span className="touch-only">Hold and drag</span><span className="mouse-only">Drag</span> on the chart</> : 'These prices are too uneven to draw a shape on.'}</p>
       {/* The trade form waits for a drawn shape, or a position already held. */}
-      {shape && (mine || changing) && <Trade changing={changing} snapshot={changing ? Object.fromEntries(holdings!.map(leg => [leg.option.name, leg.amount])) : undefined} onTraded={onTraded} prepared={standing ?? (mine && trade ? trade.prepared : null)} live={live} onRequote={() => setAsked(asked + 1)} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
+      {shape && open && <Trade changing={changing} snapshot={changing ? Object.fromEntries(holdings!.map(leg => [leg.option.name, leg.amount])) : undefined} onTraded={onTraded} prepared={standing ?? (mine && trade ? trade.prepared : null)} live={live} onRequote={() => setAsked(asked + 1)} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
       tick={specs?.tick ?? .01} x={x} width={width} left={LEFT} right={RIGHT} low={low} high={high} now={now} />}
     </div>}
   </div>

@@ -102,7 +102,9 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .chart-side::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 7px;
   background: radial-gradient(circle, #b9773fcc 1.3px, transparent 1.8px) 0 0 / 7px 7px; }
 @media (min-width: 1000px) {
-  .chart-layout[data-side] { display: grid; grid-template-columns: minmax(0, 1fr) clamp(368px, 34%, 468px); gap: 28px; align-items: start; }
+  .chart-layout[data-side] { display: grid; grid-template-columns: minmax(0, 1fr) 252px; gap: 28px; align-items: start; transition: grid-template-columns .5s cubic-bezier(.2, .7, .2, 1); }
+  .chart-layout[data-side][data-open] { grid-template-columns: minmax(0, 1fr) clamp(368px, 34%, 468px); }
+  .chart-layout[data-side] .trade { animation: arrive .6s ease .15s both; }
   /* Wide: the same dots run down between the two, as tall as the taller of them. */
   .chart-layout[data-side] .chart-side { align-self: stretch; margin-top: 0; padding: 0 0 0 28px; }
   .chart-layout[data-side] .chart-side::before { right: auto; bottom: 0; width: 7px; height: auto; }
@@ -264,7 +266,7 @@ body:has(.cover) main { padding-top: 0; }
 .cover-grid > li, .cover-date, .cover-absent, .market, main > h1 { animation: arrive .45s ease both; }
 /* An arriving block is its own layer, so the headline's menus are lifted over the blocks that follow it. */
 .cover-date, main > h1 { position: relative; z-index: 2; }
-@media (prefers-reduced-motion: reduce) { .ghost::after { animation: none; } .cover-grid > li, .cover-date, .cover-absent, .market, main > h1 { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .ghost::after { animation: none; } .chart-layout[data-side] { transition: none; } .chart-layout[data-side] .trade { animation: none; } .cover-grid > li, .cover-date, .cover-absent, .market, main > h1 { animation: none; } }
 
 /* Your positions: each trade a ruled ledger in the order list's style, with its totals and Close in the heading row. */
 .site-link { font-size: 14px; color: var(--ink); text-underline-offset: 3px; }
