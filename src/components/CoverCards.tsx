@@ -8,26 +8,28 @@ import { parseChain, type Tickers } from '@/lib/derive-wire'
 import { useLiveTickers } from '@/lib/live'
 import { MiniChart } from './MiniChart'
 
-/** The cover's cards, kept current by one socket for all of them. Each keeps the strikes of its first read, so its axis does not jump. */
-export function CoverCards({ cards, date, at }: { cards: { asset: string; tickers: Tickers }[]; date: string; at: number }) {
-  // Option names start with their asset, so one map holds every card's tickers.
+export type Card = { id: string; title: string; href: string; /** What its options' names start with. */ prefix: string; at: number; tickers: Tickers }
+
+/** A grid of small charts, kept current by one socket for all of them. Each keeps the strikes of its first read, so its axis does not jump. */
+export function CoverCards({ cards }: { cards: Card[] }) {
+  // Option names start with their asset and date, so one map holds every card's tickers.
   const first = useMemo(() => Object.assign({}, ...cards.map(card => card.tickers)) as Tickers, [cards])
   const { tickers } = useLiveTickers(first)
-  const read = (asset: string, from: Tickers, edges?: number[]) => {
-    const chain = parseChain(Object.fromEntries(Object.entries(from).filter(([name]) => name.startsWith(`${asset}-`))), at)
+  const read = (card: Card, from: Tickers, edges?: number[]) => {
+    const chain = parseChain(Object.fromEntries(Object.entries(from).filter(([name]) => name.startsWith(card.prefix))), card.at)
     return { implied: impliedDistribution(chain, edges), spot: chain.spot || undefined }
   }
-  const edges = useMemo(() => Object.fromEntries(cards.map(card => [card.asset, rangeEdges(impliedDistribution(parseChain(card.tickers, at)).ranges)])), [cards, at])
+  const edges = useMemo(() => Object.fromEntries(cards.map(card => [card.id, rangeEdges(impliedDistribution(parseChain(card.tickers, card.at)).ranges)])), [cards])
   // ponytail: a tick that cannot be read shows the card's first read again; holding the last good one is the upgrade.
   const shown = cards.map(card => {
-    try { return { asset: card.asset, ...read(card.asset, tickers ?? first, edges[card.asset]) } }
-    catch { return { asset: card.asset, ...read(card.asset, card.tickers) } }
+    try { return { card, ...read(card, tickers ?? first, edges[card.id]) } }
+    catch { return { card, ...read(card, card.tickers) } }
   })
   return <ul className="cover-grid">
-    {shown.map(card => <li key={card.asset}>
-      <Link className="cover-card" href={`/?asset=${card.asset}&expiry=${date}`}>
-        <span className="cover-card-head"><b>{card.asset}</b>{card.spot !== undefined && <span>Now {formatPrice(card.spot)}</span>}</span>
-        <MiniChart id={`mini-${card.asset}`} ranges={card.implied.ranges} shares={card.implied.shares} now={card.spot} />
+    {shown.map(({ card, implied, spot }) => <li key={card.id}>
+      <Link className="cover-card" href={card.href}>
+        <span className="cover-card-head"><b>{card.title}</b>{spot !== undefined && <span>Now {formatPrice(spot)}</span>}</span>
+        <MiniChart id={`mini-${card.id}`} ranges={implied.ranges} shares={implied.shares} now={spot} />
       </Link>
     </li>)}
   </ul>
