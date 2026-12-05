@@ -314,7 +314,6 @@ public final class MarketViewModel: ObservableObject {
 
 public struct MarketView: View {
     @StateObject private var viewModel = MarketViewModel()
-    @State private var probe: Double?
     public let initialAsset: String?
     public let initialExpiry: String?
 
@@ -328,7 +327,7 @@ public struct MarketView: View {
             ScrollView {
                 if geometry.size.width >= 1000 {
                     HStack(alignment: .top, spacing: 0) {
-                        mainColumn
+                        mainColumn(width: geometry.size.width)
                         DotDivider(.vertical)
                             .padding(.horizontal, 14)
                         sideColumn.frame(width: 360)
@@ -336,7 +335,7 @@ public struct MarketView: View {
                     .padding()
                 } else {
                     VStack(alignment: .leading, spacing: 16) {
-                        mainColumn
+                        mainColumn(width: geometry.size.width)
                         DotDivider(.horizontal)
                         sideColumn
                     }
@@ -352,9 +351,9 @@ public struct MarketView: View {
         .onDisappear { viewModel.cancel() }
     }
 
-    private var mainColumn: some View {
+    private func mainColumn(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            headline
+            headline(width: width)
             if let error = viewModel.error, viewModel.implied == nil {
                 Text(error)
                     .foregroundStyle(.red)
@@ -372,7 +371,6 @@ public struct MarketView: View {
                 DistributionChartView(
                     ranges: implied.ranges, shares: implied.shares,
                     band: viewModel.band, now: chain.spot == 0 ? nil : chain.spot,
-                    probe: $probe,
                     mine: viewModel.mine, marketFit: viewModel.marketFit,
                     after: viewModel.afterShares,
                     onMine: { viewModel.setMine($0) },
@@ -424,39 +422,60 @@ public struct MarketView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var headline: some View {
+    /// The web's h1 clamp: 26px at phone width, 3.6vw above that,
+    /// 52px at most. At 32pt the row did not fit a ~390pt phone and
+    /// SwiftUI wrapped the words mid-word ("Wher BTC be 18 ?").
+    private static func headlineSize(for width: CGFloat) -> CGFloat {
+        min(52, max(26, width * 0.036))
+    }
+
+    private func headline(width: CGFloat) -> some View {
         // "Where will ETH be on 25 Dec 2026?" — the asset and date are
         // buttons in the headline's type, as on the web: ink words with
-        // a dotted underline, not coloured ones.
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text("Where will").font(OpineTheme.headline(size: 32)).tracking(-0.48)
+        // a dotted underline, not coloured ones. Each word-group and
+        // each picker is a whole unit: the row wraps between units,
+        // never mid-word, as the legend already does.
+        let size = Self.headlineSize(for: width)
+        let tracking = -0.015 * size
+        FlowLayout(spacing: 4, lineSpacing: 2) {
+            Text("Where will")
+                .font(OpineTheme.headline(size: size)).tracking(tracking)
+                .fixedSize()
             Menu {
                 ForEach(viewModel.assets, id: \.self) { asset in
                     Button(asset) { Task { await viewModel.changeAsset(asset) } }
                 }
             } label: {
                 Text(viewModel.asset.isEmpty ? "…" : viewModel.asset)
-                    .font(OpineTheme.headline(size: 32)).tracking(-0.48)
+                    .font(OpineTheme.headline(size: size)).tracking(tracking)
                     .foregroundStyle(OpineTheme.ink)
                     .underline(true, pattern: .dot, color: OpineTheme.muted)
             }
             .menuStyle(.button)
+            .fixedSize()
             if let expiry = viewModel.expiry {
-                Text("be on").font(OpineTheme.headline(size: 32)).tracking(-0.48)
+                Text("be on")
+                    .font(OpineTheme.headline(size: size)).tracking(tracking)
+                    .fixedSize()
                 Menu {
                     ForEach(viewModel.expiries, id: \.date) { item in
                         Button(fullDay(item.at)) { Task { await viewModel.changeExpiry(item) } }
                     }
                 } label: {
                     Text(fullDay(expiry.at))
-                        .font(OpineTheme.headline(size: 32)).tracking(-0.48)
+                        .font(OpineTheme.headline(size: size)).tracking(tracking)
                         .foregroundStyle(OpineTheme.ink)
                         .underline(true, pattern: .dot, color: OpineTheme.muted)
                 }
                 .menuStyle(.button)
-                Text("?").font(OpineTheme.headline(size: 32)).tracking(-0.48)
+                .fixedSize()
+                Text("?")
+                    .font(OpineTheme.headline(size: size)).tracking(tracking)
+                    .fixedSize()
             } else {
-                Text("be?").font(OpineTheme.headline(size: 32)).tracking(-0.48)
+                Text("be?")
+                    .font(OpineTheme.headline(size: size)).tracking(tracking)
+                    .fixedSize()
             }
         }
         .foregroundStyle(OpineTheme.ink)

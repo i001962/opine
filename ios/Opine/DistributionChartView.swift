@@ -18,7 +18,10 @@ public struct DistributionChartView: View {
     public let band: ([Double], [Double])?
     /// The price now.
     public let now: Double?
-    @Binding public var probe: Double?
+    /// The probe price under the finger. Local state, not a binding:
+    /// a probe change used to invalidate MarketView, re-rendering the
+    /// whole screen per gesture event. Nothing outside the chart reads it.
+    @State private var probe: Double?
     /// The user's curve, once they have drawn one.
     public let mine: Coefficients?
     /// The market curve fitted through the shares.
@@ -83,32 +86,38 @@ public struct DistributionChartView: View {
     /// The price the handle sits at. Nil means the market curve's peak;
     /// reset returns the dot there.
     @State private var handlePrice: Double?
+    /// The static layer, pre-rendered: bars, band, market curve, axis.
+    /// Set only when the market data or the size changes — never per
+    /// gesture event.
+    @State private var staticImage: UIImage?
+    @Environment(\.displayScale) private var displayScale
 
     public init(ranges: [RangeBin], shares: [Double], band: ([Double], [Double])? = nil,
-                now: Double? = nil, probe: Binding<Double?>,
+                now: Double? = nil,
                 mine: Coefficients? = nil, marketFit: Coefficients? = nil,
                 after: [Double]? = nil,
                 onMine: @escaping (Coefficients?) -> Void = { _ in },
                 onShapingChanged: @escaping (Bool) -> Void = { _ in }) {
         self.ranges = ranges; self.shares = shares; self.band = band
-        self.now = now; self._probe = probe
+        self.now = now
         self.mine = mine; self.marketFit = marketFit; self.after = after
         self.onMine = onMine; self.onShapingChanged = onShapingChanged
     }
 
     private var plot: Plot { plotOf(ranges, shares) }
 
-    /// The tallest density the chart draws: the market curve, the user's
-    /// curve and the band. Named tallestDensity, not peak: a member
-    /// called peak would shadow the global peak(_:times:) curve
-    /// sharpener from Ranges.swift wherever this view calls it.
-    private var tallestDensity: Double {
-        var tallest = plot.marketPeak
-        if let mine = activeMine {
-            let line = densityLine(priceCurve(mine), low: plot.low, high: plot.high)
-            tallest = max(tallest, line.map(\.density).max() ?? 0)
-        }
-        return tallest
+    /// The chart's y-scale: the market's peak, or the band's highest
+    /// density where that is taller — the web's peak, minus the user's
+    /// curve. The user's curve is left out on purpose: its peak moves
+    /// with every gesture event, and a scale that moved with it would
+    /// force the static layer to redraw per event. The curve is drawn
+    /// on the same scale and may clip at the top edge when it is
+    /// taller than the market, as the web's y() clamps it. Named
+    /// chartPeak, not peak: a member called peak would shadow the
+    /// global peak(_:times:) curve sharpener from Ranges.swift
+    /// wherever this view calls it.
+    private var chartPeak: Double {
+        marketPeakWithBand(ranges: ranges, shares: shares, band: band)
     }
 
     /// The price at the market curve's peak — where the handle rests
@@ -141,9 +150,9 @@ public struct DistributionChartView: View {
         let bottom: CGFloat = 28
         let axisY = height - bottom
         let span = plot.high - plot.low
-        guard span > 0, tallestDensity > 0 else { return CGPoint(x: left, y: axisY) }
+        guard span > 0, chartPeak > 0 else { return CGPoint(x: left, y: axisY) }
         let x = left + CGFloat((price - plot.low) / span) * (width - left - right)
-        let y = axisY - CGFloat(min(density, tallestDensity) / tallestDensity) * (axisY - top)
+        let y = axisY - CGFloat(min(density, chartPeak) / chartPeak) * (axisY - top)
         return CGPoint(x: x, y: y)
     }
 
@@ -158,16 +167,28 @@ public struct DistributionChartView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             GeometryReader { geometry in
-                Canvas { context, size in
-                    draw(context: &context, size: size)
-                }
-                .overlay(
-                    Rectangle()
-                        .stroke(armed ? OpineTheme.blue : Color.clear, lineWidth: 2)
-                )
-                // The pre-shape pulse: its own tiny overlay view, so the
-                // ring's animation never redraws the chart Canvas.
-                .overlay {
+                let size = CGSize(width: geometry.size.width, height: Self.chartHeight)
+                let key = StaticKey(ranges: ranges, shares: shares,
+                                    bandLow: band?.0, bandHigh: band?.1,
+                                    now: now, after: after,
+                                    width: size.width, height: size.height)
+                ZStack {
+                    if let staticImage {
+                        Image(uiImage: staticImage)
+                            .resizable()
+                    }
+                    Canvas { context, size in
+                        // Before the first image lands, the live Canvas
+                        // draws the static layer too, so the first frame
+                        // is never an empty chart.
+                        if staticImage == nil {
+                            drawStaticChart(context: &context, size: size,
+                                            ranges: ranges, shares: shares, band: band, now: now, after: after)
+                        }
+                        drawLive(context: &context, size: size)
+                    }
+                    // The pre-shape pulse: its own tiny overlay view, so the
+                    // ring's animation never redraws the chart Canvas.
                     if activeMine == nil,
                        let center = handleCenter(width: geometry.size.width, height: Self.chartHeight) {
                         ZStack {
@@ -184,12 +205,18 @@ public struct DistributionChartView: View {
                         .frame(width: geometry.size.width, height: Self.chartHeight)
                     }
                 }
+                .overlay(
+                    Rectangle()
+                        .stroke(armed ? OpineTheme.blue : Color.clear, lineWidth: 2)
+                )
                 .simultaneousGesture(dragGesture(width: geometry.size.width))
                 .simultaneousGesture(pinchGesture)
                 .sensoryFeedback(.impact(weight: .light), trigger: armed)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Probability distribution of the price at expiry")
                 .accessibilityValue(accessibilitySummary)
+                .onAppear { renderStatic(size: size) }
+                .onChange(of: key) { _, _ in renderStatic(size: size) }
             }
             .frame(height: Self.chartHeight)
             Text(readout)
@@ -469,7 +496,12 @@ public struct DistributionChartView: View {
 
     // MARK: - Drawing
 
-    private func draw(context: inout GraphicsContext, size: CGSize) {
+    /// What moves with the finger: the user's curve, the probe line and
+    /// the handle dot. This is the only Canvas that redraws per gesture
+    /// event, and it draws only these three things, on the same scale
+    /// as the static layer. Everything else lives in the pre-rendered
+    /// image (see renderStatic).
+    private func drawLive(context: inout GraphicsContext, size: CGSize) {
         let left: CGFloat = 8
         let right: CGFloat = 8
         let top: CGFloat = 24
@@ -478,50 +510,12 @@ public struct DistributionChartView: View {
         let plotWidth = size.width - left - right
         let plotHeight = axisY - top
         let span = plot.high - plot.low
-        let tallest = tallestDensity
-        guard span > 0, tallest > 0 else { return }
+        guard span > 0, chartPeak > 0 else { return }
         func x(_ value: Double) -> CGFloat {
             left + CGFloat((value - plot.low) / span) * plotWidth
         }
         func y(_ density: Double) -> CGFloat {
-            axisY - CGFloat(min(density, tallest) / tallest) * plotHeight
-        }
-
-        // Band: the lowest and highest density the two shapes and the estimate give each bar.
-        if let band {
-            for bar in plot.bars where !bar.tail {
-                guard let index = ranges.firstIndex(of: bar.range) else { continue }
-                let densities = [bar.density, band.0[index] / (bar.to - bar.from), band.1[index] / (bar.to - bar.from)]
-                let lowest = densities.min() ?? bar.density
-                let highest = densities.max() ?? bar.density
-                let rect = CGRect(x: x(bar.from), y: y(highest), width: x(bar.to) - x(bar.from), height: max(1, y(lowest) - y(highest)))
-                context.fill(Path(rect), with: .color(OpineTheme.ink.opacity(0.2)))
-            }
-        }
-
-        // Bars: the chance of each price range divided by its width,
-        // printed as the web's dots, clipped to each bar. Tail bars get
-        // the same dots fainter, inside a dashed rust outline.
-        for bar in plot.bars {
-            let rect = CGRect(x: x(bar.from) + 1, y: y(bar.density), width: max(0, x(bar.to) - x(bar.from) - 2), height: max(0, axisY - y(bar.density)))
-            context.drawLayer { layer in
-                layer.clip(to: Path(rect))
-                drawDotPattern(context: &layer, in: rect, alpha: bar.tail ? 0.45 : 1)
-            }
-            if bar.tail {
-                context.stroke(Path(rect), with: .color(OpineTheme.tailStroke),
-                               style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-            }
-        }
-
-        // The smooth curve through the bars, in rust.
-        if let line = plot.line {
-            var path = Path()
-            for (index, bucket) in line.enumerated() {
-                let point = CGPoint(x: x((bucket.lower + bucket.upper) / 2), y: y(bucket.density))
-                if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
-            }
-            context.stroke(path, with: .color(OpineTheme.cta), lineWidth: 2.2)
+            axisY - CGFloat(min(density, chartPeak) / chartPeak) * plotHeight
         }
 
         // The user's curve, in blue — the one in flight while dragging.
@@ -533,31 +527,6 @@ public struct DistributionChartView: View {
                 if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
             }
             context.stroke(path, with: .color(OpineTheme.blue), lineWidth: 2.8)
-        }
-
-        // The market's shape if the resting orders filled.
-        if let after {
-            var path = Path()
-            for (index, range) in ranges.enumerated() {
-                guard let from = range.lower, let to = range.upper,
-                      index < after.count else { continue }
-                let level = after[index] / (to - from)
-                let point = CGPoint(x: x(from), y: y(level))
-                if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
-                path.addLine(to: CGPoint(x: x(to), y: y(level)))
-            }
-            context.stroke(path, with: .color(OpineTheme.blue), style: StrokeStyle(lineWidth: 1.6, dash: [5, 3]))
-        }
-
-        // "Now" marker, in accent.
-        if let now, now >= plot.low, now <= plot.high {
-            let at = x(now)
-            var dashed = Path()
-            dashed.move(to: CGPoint(x: at, y: axisY))
-            dashed.addLine(to: CGPoint(x: at, y: top))
-            context.stroke(dashed, with: .color(OpineTheme.accent), lineWidth: 2)
-            let label = Text("Now \(tryPrice(now))").font(.caption).fontWeight(.semibold).foregroundStyle(OpineTheme.accent)
-            context.draw(label, at: CGPoint(x: min(max(at, left + 40), size.width - right - 40), y: top - 10), anchor: .center)
         }
 
         // Probe line, ink at half strength.
@@ -578,21 +547,173 @@ public struct DistributionChartView: View {
             context.fill(dot, with: .color(OpineTheme.blue))
             context.stroke(dot, with: .color(OpineTheme.surface), lineWidth: 2)
         }
+    }
 
-        // Axis and edge labels.
-        var axis = Path()
-        axis.move(to: CGPoint(x: left, y: axisY))
-        axis.addLine(to: CGPoint(x: size.width - right, y: axisY))
-        context.stroke(axis, with: .color(OpineTheme.axis), lineWidth: 1)
-        let labelSpace: CGFloat = 64
-        let every = max(1, Int(ceil(labelSpace / (plotWidth * CGFloat((plot.edges.last ?? 0) - (plot.edges.first ?? 0)) / CGFloat(span) / CGFloat(max(1, plot.edges.count - 1))))))
-        for (index, edge) in plot.edges.enumerated() {
-            guard index == plot.edges.count - 1 || index % every == 0 else { continue }
-            let at = x(edge)
-            let anchor: UnitPoint = at < 40 ? .leading : at > size.width - 40 ? .trailing : .center
-            let label = Text(tryPrice(edge)).font(.caption2).foregroundStyle(OpineTheme.muted)
-            context.draw(label, at: CGPoint(x: at, y: size.height - 12), anchor: anchor)
+    /// Render the static layer into an image. Called on appear and
+    /// when the static key changes — a market tick, a new expiry, a
+    /// resize — never per gesture event.
+    private func renderStatic(size: CGSize) {
+        guard size.width > 0, size.height > 0 else { return }
+        let content = StaticChartCanvas(
+            ranges: ranges, shares: shares, band: band, now: now, after: after
+        ).frame(width: size.width, height: size.height)
+        let renderer = ImageRenderer(content: content)
+        renderer.scale = displayScale
+        if let image = renderer.uiImage {
+            staticImage = image
         }
+    }
+}
+
+/// What the static layer is drawn from. The image is re-rendered only
+/// when this changes — a market tick, a new expiry, a resize — never
+/// per gesture event. The user's curve is deliberately absent: it
+/// moves with the finger.
+private struct StaticKey: Equatable, Sendable {
+    var ranges: [RangeBin]
+    var shares: [Double]
+    var bandLow: [Double]?
+    var bandHigh: [Double]?
+    var now: Double?
+    var after: [Double]?
+    var width: CGFloat
+    var height: CGFloat
+}
+
+/// The static layer as a view, so it can be rendered once into an
+/// image. It holds only market data — no gesture state.
+private struct StaticChartCanvas: View {
+    let ranges: [RangeBin]
+    let shares: [Double]
+    let band: ([Double], [Double])?
+    let now: Double?
+    let after: [Double]?
+
+    var body: some View {
+        Canvas { context, size in
+            drawStaticChart(context: &context, size: size,
+                            ranges: ranges, shares: shares, band: band, now: now, after: after)
+        }
+    }
+}
+
+/// The chart's y-scale from the market picture alone: the market's
+/// peak, or the band's highest density where that is taller. The
+/// user's curve is not part of it — its peak moves with the finger.
+private func marketPeakWithBand(ranges: [RangeBin], shares: [Double], band: ([Double], [Double])?) -> Double {
+    let plot = plotOf(ranges, shares)
+    var peak = plot.marketPeak
+    if let band {
+        for bar in plot.bars where !bar.tail {
+            guard let index = ranges.firstIndex(of: bar.range) else { continue }
+            let width = bar.to - bar.from
+            guard width > 0 else { continue }
+            peak = max(peak, band.0[index] / width, band.1[index] / width)
+        }
+    }
+    return peak
+}
+
+/// The parts of the chart that move only when the market moves: the
+/// band, the dotted bars, the market curve, the after-shape, the Now
+/// marker, the axis and the labels. Drawn once per market-data change
+/// into an image (see renderStatic); never per gesture event.
+private func drawStaticChart(context: inout GraphicsContext, size: CGSize,
+                             ranges: [RangeBin], shares: [Double],
+                             band: ([Double], [Double])?, now: Double?, after: [Double]?) {
+    let plot = plotOf(ranges, shares)
+    let peak = marketPeakWithBand(ranges: ranges, shares: shares, band: band)
+    let left: CGFloat = 8
+    let right: CGFloat = 8
+    let top: CGFloat = 24
+    let bottom: CGFloat = 28
+    let axisY = size.height - bottom
+    let plotWidth = size.width - left - right
+    let plotHeight = axisY - top
+    let span = plot.high - plot.low
+    guard span > 0, peak > 0 else { return }
+    func x(_ value: Double) -> CGFloat {
+        left + CGFloat((value - plot.low) / span) * plotWidth
+    }
+    func y(_ density: Double) -> CGFloat {
+        axisY - CGFloat(min(density, peak) / peak) * plotHeight
+    }
+
+    // Band: the lowest and highest density the two shapes and the estimate give each bar.
+    if let band {
+        for bar in plot.bars where !bar.tail {
+            guard let index = ranges.firstIndex(of: bar.range) else { continue }
+            let densities = [bar.density, band.0[index] / (bar.to - bar.from), band.1[index] / (bar.to - bar.from)]
+            let lowest = densities.min() ?? bar.density
+            let highest = densities.max() ?? bar.density
+            let rect = CGRect(x: x(bar.from), y: y(highest), width: x(bar.to) - x(bar.from), height: max(1, y(lowest) - y(highest)))
+            context.fill(Path(rect), with: .color(OpineTheme.ink.opacity(0.2)))
+        }
+    }
+
+    // Bars: the chance of each price range divided by its width,
+    // printed as the web's dots, clipped to each bar. Tail bars get
+    // the same dots fainter, inside a dashed rust outline.
+    for bar in plot.bars {
+        let rect = CGRect(x: x(bar.from) + 1, y: y(bar.density), width: max(0, x(bar.to) - x(bar.from) - 2), height: max(0, axisY - y(bar.density)))
+        context.drawLayer { layer in
+            layer.clip(to: Path(rect))
+            drawDotPattern(context: &layer, in: rect, alpha: bar.tail ? 0.45 : 1)
+        }
+        if bar.tail {
+            context.stroke(Path(rect), with: .color(OpineTheme.tailStroke),
+                           style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+        }
+    }
+
+    // The smooth curve through the bars, in rust.
+    if let line = plot.line {
+        var path = Path()
+        for (index, bucket) in line.enumerated() {
+            let point = CGPoint(x: x((bucket.lower + bucket.upper) / 2), y: y(bucket.density))
+            if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+        }
+        context.stroke(path, with: .color(OpineTheme.cta), lineWidth: 2.2)
+    }
+
+    // The market's shape if the resting orders filled.
+    if let after {
+        var path = Path()
+        for (index, range) in ranges.enumerated() {
+            guard let from = range.lower, let to = range.upper,
+                  index < after.count else { continue }
+            let level = after[index] / (to - from)
+            let point = CGPoint(x: x(from), y: y(level))
+            if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+            path.addLine(to: CGPoint(x: x(to), y: y(level)))
+        }
+        context.stroke(path, with: .color(OpineTheme.blue), style: StrokeStyle(lineWidth: 1.6, dash: [5, 3]))
+    }
+
+    // "Now" marker, in accent.
+    if let now, now >= plot.low, now <= plot.high {
+        let at = x(now)
+        var dashed = Path()
+        dashed.move(to: CGPoint(x: at, y: axisY))
+        dashed.addLine(to: CGPoint(x: at, y: top))
+        context.stroke(dashed, with: .color(OpineTheme.accent), lineWidth: 2)
+        let label = Text("Now \((try? formatPrice(now)) ?? "")").font(.caption).fontWeight(.semibold).foregroundStyle(OpineTheme.accent)
+        context.draw(label, at: CGPoint(x: min(max(at, left + 40), size.width - right - 40), y: top - 10), anchor: .center)
+    }
+
+    // Axis and edge labels.
+    var axis = Path()
+    axis.move(to: CGPoint(x: left, y: axisY))
+    axis.addLine(to: CGPoint(x: size.width - right, y: axisY))
+    context.stroke(axis, with: .color(OpineTheme.axis), lineWidth: 1)
+    let labelSpace: CGFloat = 64
+    let every = max(1, Int(ceil(labelSpace / (plotWidth * CGFloat((plot.edges.last ?? 0) - (plot.edges.first ?? 0)) / CGFloat(span) / CGFloat(max(1, plot.edges.count - 1))))))
+    for (index, edge) in plot.edges.enumerated() {
+        guard index == plot.edges.count - 1 || index % every == 0 else { continue }
+        let at = x(edge)
+        let anchor: UnitPoint = at < 40 ? .leading : at > size.width - 40 ? .trailing : .center
+        let label = Text((try? formatPrice(edge)) ?? "").font(.caption2).foregroundStyle(OpineTheme.muted)
+        context.draw(label, at: CGPoint(x: at, y: size.height - 12), anchor: anchor)
     }
 }
 
@@ -614,51 +735,6 @@ private struct PulseRingView: View {
                 }
             }
             .accessibilityHidden(true)
-    }
-}
-
-/// Lays subviews out left to right, wrapping whole subviews to the next
-/// line. A legend item never breaks mid-word: its swatch stays with its
-/// text, and the row wraps as whole units.
-private struct FlowLayout: Layout {
-    var spacing: CGFloat = 18
-    var lineSpacing: CGFloat = 6
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? .infinity
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var rowHeight: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > 0 && x + spacing + size.width > width {
-                y += rowHeight + lineSpacing
-                x = 0
-                rowHeight = 0
-            }
-            if x > 0 { x += spacing }
-            x += size.width
-            rowHeight = max(rowHeight, size.height)
-        }
-        return CGSize(width: width.isFinite ? width : x, height: y + rowHeight)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX
-        var y = bounds.minY
-        var rowHeight: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > bounds.minX && x + spacing + size.width > bounds.maxX {
-                x = bounds.minX
-                y += rowHeight + lineSpacing
-                rowHeight = 0
-            }
-            if x > bounds.minX { x += spacing }
-            subview.place(at: CGPoint(x: x, y: y), proposal: .unspecified)
-            x += size.width
-            rowHeight = max(rowHeight, size.height)
-        }
     }
 }
 

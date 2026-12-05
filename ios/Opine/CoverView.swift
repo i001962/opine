@@ -192,10 +192,14 @@ public struct CoverView: View {
                     .font(OpineTheme.serif(size: 20).italic())
                     .foregroundStyle(OpineTheme.muted)
                 if let expiry = viewModel.expiry {
-                    HStack(spacing: 4) {
+                    // Same whole-unit wrap as the market headline: the
+                    // row wraps between the words and the picker, never
+                    // mid-word.
+                    FlowLayout(spacing: 4, lineSpacing: 2) {
                         Text("Where will prices be on")
                             .font(OpineTheme.serif(size: 24, weight: .semibold))
                             .foregroundStyle(OpineTheme.ink)
+                            .fixedSize()
                         Menu {
                             ForEach(viewModel.choices, id: \.date) { item in
                                 Button(fullDay(item.at)) { Task { await viewModel.changeExpiry(item) } }
@@ -206,9 +210,11 @@ public struct CoverView: View {
                                 .foregroundStyle(OpineTheme.ink)
                                 .underline(true, pattern: .dot, color: OpineTheme.muted)
                         }
+                        .fixedSize()
                         Text("?")
                             .font(OpineTheme.serif(size: 24, weight: .semibold))
                             .foregroundStyle(OpineTheme.ink)
+                            .fixedSize()
                     }
                 }
                 if let error = viewModel.error, viewModel.cards.isEmpty {

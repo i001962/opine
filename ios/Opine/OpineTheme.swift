@@ -338,3 +338,52 @@ public struct CurveSwatch: View {
         .accessibilityHidden(true)
     }
 }
+
+// MARK: - Flow layout
+
+/// Lays subviews out left to right, wrapping whole subviews to the next
+/// line. An item never breaks mid-word: a legend item's swatch stays
+/// with its text, and a headline's word-group stays whole — the row
+/// wraps as whole units. Shared by the legend, the market headline
+/// and the cover date row.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 18
+    var lineSpacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0 && x + spacing + size.width > width {
+                y += rowHeight + lineSpacing
+                x = 0
+                rowHeight = 0
+            }
+            if x > 0 { x += spacing }
+            x += size.width
+            rowHeight = max(rowHeight, size.height)
+        }
+        return CGSize(width: width.isFinite ? width : x, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + spacing + size.width > bounds.maxX {
+                x = bounds.minX
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            if x > bounds.minX { x += spacing }
+            subview.place(at: CGPoint(x: x, y: y), proposal: .unspecified)
+            x += size.width
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+}

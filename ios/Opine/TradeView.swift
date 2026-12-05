@@ -287,11 +287,19 @@ public struct TradeView: View {
         // The area under the line, printed with the big chart's dots —
         // win green above the zero line, lose red below it.
         if let ready {
+            // Exactly the web's area: start at (low, 0), the line
+            // through every mark, end at (high, 0), close along zero.
+            // The old code moved to the first line point instead, which
+            // discarded the (low, 0) start — the polygon then closed
+            // diagonally from (high, 0) back to it, so for a bearish
+            // trade the green filled a band across the whole top and
+            // the red the whole bottom. Now the fill is the region
+            // between the line and zero: green where the trade profits,
+            // red where it loses, left and right of each other.
             var area = Path()
             area.move(to: CGPoint(x: x(low), y: y(0)))
             for (index, price) in marks.enumerated() {
-                let point = CGPoint(x: x(price), y: y(values[index]))
-                if index == 0 { area.move(to: point) } else { area.addLine(to: point) }
+                area.addLine(to: CGPoint(x: x(price), y: y(values[index])))
             }
             area.addLine(to: CGPoint(x: x(high), y: y(0)))
             area.closeSubpath()
@@ -350,9 +358,17 @@ public struct TradeView: View {
         // the floor at the bottom left where it has room.
         if let ready {
             let capped = ceiling < rawCeiling || ready.maxProfit.isInfinite
-            let ceilingLabel = Text("\(roundDollars(ceiling))\(capped ? " or more" : "")")
-                .font(.caption2).foregroundStyle(OpineTheme.muted)
-            context.draw(ceilingLabel, at: CGPoint(x: left + 6, y: top + 20), anchor: .leading)
+            // The ceiling label sits 20pt below the top and the zero
+            // label 6pt above the zero line; when the zero line rides
+            // near the top — a bearish trade — the two land on each
+            // other ("$22" over "$0" in the screenshot). The ceiling
+            // is already stated as Max profit, so skip its label when
+            // it would collide with the zero label.
+            if y(0) - top >= 40 {
+                let ceilingLabel = Text("\(roundDollars(ceiling))\(capped ? " or more" : "")")
+                    .font(.caption2).foregroundStyle(OpineTheme.muted)
+                context.draw(ceilingLabel, at: CGPoint(x: left + 6, y: top + 20), anchor: .leading)
+            }
             let zeroLabel = Text("$0").font(.caption2).foregroundStyle(OpineTheme.muted)
             context.draw(zeroLabel, at: CGPoint(x: left + 6, y: y(0) - 6), anchor: .leading)
             if bottom - y(0) > 28 {
@@ -368,6 +384,7 @@ public struct TradeView: View {
         HStack(spacing: 12) {
             Text(refusalText(refusal))
                 .font(.callout)
+                .foregroundStyle(OpineTheme.ink)
             Button("Try again") { onRequote() }
                 .buttonStyle(OpineQuietStyle())
         }
@@ -389,7 +406,7 @@ public struct TradeView: View {
     /// A small ledger: quiet headings, a hairline between rows, figures
     /// set right so they line up.
     private func ordersView(_ ready: Prepared) -> some View {
-        DisclosureGroup("\(ready.legs.count) order\(ready.legs.count == 1 ? "" : "s"), \(dollars(ready.fees)) in fees") {
+        DisclosureGroup {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 0) {
                 GridRow {
                     Text("Side")
@@ -429,7 +446,14 @@ public struct TradeView: View {
                     }
                 }
             }
+            // The leg texts inherit the Grid's font with no explicit
+            // colour, so in Dark Mode they rendered white on paper.
             .font(.callout)
+            .foregroundStyle(OpineTheme.ink)
+        } label: {
+            // The string-label initializer renders the label blue.
+            Text("\(ready.legs.count) order\(ready.legs.count == 1 ? "" : "s"), \(dollars(ready.fees)) in fees")
+                .font(.subheadline).foregroundStyle(OpineTheme.ink)
         }
     }
 

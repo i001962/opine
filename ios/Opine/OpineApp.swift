@@ -13,6 +13,14 @@ struct OpineApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                // The design is a light paper design — the web declares
+                // `color-scheme: light` — but the app follows the
+                // system, and in Dark Mode every ambient element
+                // (nav title, menu text, any text with no explicit
+                // colour) renders white on the cream paper. Force the
+                // light scheme for the whole app, so the system renders
+                // dark-on-light everywhere, as the web does.
+                .preferredColorScheme(.light)
         }
     }
 }
