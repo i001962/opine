@@ -177,11 +177,13 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
   const y = (value: number) => round(axis - value / peak * plotHeight)
   const clamp = (value: number) => Math.min(high, Math.max(low, value))
   const describe = (range: RangeBin) => `${range.label}: ${(shares[ranges.indexOf(range)] * 100).toFixed(1)}%`
-  // Every bar edge is labeled; on narrow or many-range charts every nth, keeping the last edge.
+  // Bar edges are labeled left to right, skipping any that would sit on the label before it; the last edge always shows.
   const LABEL_SPACE = 64
-  const every = Math.max(1, Math.ceil(LABEL_SPACE / (plotWidth * (edges[edges.length - 1] - edges[0]) / span / Math.max(1, edges.length - 1))))
-  const ticks = edges.filter((edge, index) => index === edges.length - 1
-    || (index % every === 0 && Math.abs(x(edge) - x(edges[edges.length - 1])) >= LABEL_SPACE))
+  const ticks = edges.reduce<number[]>((kept, edge, index) => {
+    const last = index === edges.length - 1
+    if (last) while (kept.length && x(edge) - x(kept[kept.length - 1]) < LABEL_SPACE) kept.pop()
+    return last || !kept.length || x(edge) - x(kept[kept.length - 1]) >= LABEL_SPACE ? [...kept, edge] : kept
+  }, [])
   const steps = (path: { lower: number; upper: number; density: number }[]) =>
     path.map((bucket, index) => `${index ? 'L' : 'M'}${x(bucket.lower)},${y(Math.min(bucket.density, peak))} L${x(bucket.upper)},${y(Math.min(bucket.density, peak))}`).join(' ')
 
