@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import { worstAtExpiry } from '@/domain/orders'
 import { formatPrice } from '@/domain/ranges'
 import type { Holding, Position, Quote, Resting } from '@/lib/account'
@@ -156,16 +156,23 @@ export function Positions() {
         {one?.quote && left < 0 && <p className="positions-note" role="status">What is left of this trade can then lose {Number.isFinite(left) ? `up to ${dollars(-left)}` : 'without limit'} at expiry.</p>}
         <table>
           <thead><tr><th scope="col">Option</th><th scope="col">Amount</th><th scope="col">Paid</th><th scope="col">Now</th><th scope="col">Worth</th><th scope="col">Profit</th>{trade.legs.length > 1 && <th scope="col"><span className="visually-hidden">Close</span></th>}</tr></thead>
-          <tbody>{trade.legs.toSorted((a, b) => named(a.instrument).at - named(b.instrument).at).map(leg => <tr key={leg.instrument}>
-            <td>{named(leg.instrument).option}</td>
-            <td className={leg.amount > 0 ? 'profit' : 'loss'}>{leg.amount > 0 ? '+' : ''}{leg.amount}</td>
-            <td>{dollars(leg.paid)}</td><td>{dollars(leg.mark)}</td><td>{dollars(leg.value)}</td>
-            <td className={tone(leg.profit)}>{signed(leg.profit)}</td>
-            {trade.legs.length > 1 && <td>{one?.key === `${key}|${leg.instrument}` && one.quote ? <span className="positions-confirm">
-              <button type="button" className="cta" onClick={() => confirm(trade.subaccountId)}>{oneBack >= 0 ? `Close and get at least ${dollars(oneBack)}` : `Close for at most ${dollars(-oneBack)}`}</button>
-              <button type="button" className="quiet" onClick={() => keep(trade.subaccountId, one.quote!)}>Keep</button>
-            </span> : <button type="button" className="quiet" disabled={!!closing?.text && !/\.$/.test(closing.text)} onClick={() => price(`${key}|${leg.instrument}`, trade.subaccountId, [leg])}>Close</button>}</td>}
-          </tr>)}</tbody>
+          <tbody>{trade.legs.toSorted((a, b) => named(a.instrument).at - named(b.instrument).at).map(leg => {
+            const quoted = one?.key === `${key}|${leg.instrument}` && one.quote ? one.quote : null
+            return <Fragment key={leg.instrument}>
+              <tr>
+                <td>{named(leg.instrument).option}</td>
+                <td className={leg.amount > 0 ? 'profit' : 'loss'}>{leg.amount > 0 ? '+' : ''}{leg.amount}</td>
+                <td>{dollars(leg.paid)}</td><td>{dollars(leg.mark)}</td><td>{dollars(leg.value)}</td>
+                <td className={tone(leg.profit)}>{signed(leg.profit)}</td>
+                {trade.legs.length > 1 && <td>{!quoted && <button type="button" className="quiet" disabled={!!closing?.text && !/\.$/.test(closing.text)} onClick={() => price(`${key}|${leg.instrument}`, trade.subaccountId, [leg])}>Close</button>}</td>}
+              </tr>
+              {/* The price to confirm gets a row of its own, so a narrow screen has room for it. */}
+              {quoted && <tr className="positions-quoted"><td colSpan={7}><span className="positions-confirm">
+                <button type="button" className="cta" onClick={() => confirm(trade.subaccountId)}>{oneBack >= 0 ? `Close and get at least ${dollars(oneBack)}` : `Close for at most ${dollars(-oneBack)}`}</button>
+                <button type="button" className="quiet" onClick={() => keep(trade.subaccountId, quoted)}>Keep</button>
+              </span></td></tr>}
+            </Fragment>
+          })}</tbody>
         </table>
       </section>
     })}
