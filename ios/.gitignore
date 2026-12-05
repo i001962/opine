@@ -1,1 +1,4 @@
 DerivedData.noindex/
+# Xcode user state: window layouts, breakpoints, per-user scheme state.
+# Never tracked; sim.sh and Xcode regenerate it.
+xcuserdata/
