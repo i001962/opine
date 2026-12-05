@@ -59,7 +59,7 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 /* The status line sits directly under the question. */
 .facts { font-size: 14px; margin: -10px 0 22px; color: var(--muted); }
 /* A quiet word under the headline: folds the chart away, leaving the asset's dates. */
-.hide-chart { color: var(--muted); text-decoration: underline dotted; text-underline-offset: 3px; }
+.hide-chart { margin-left: 4px; color: var(--muted); text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: color-mix(in srgb, var(--muted) 50%, transparent); text-underline-offset: 3px; }
 .hide-chart:hover { color: var(--accent); }
 .facts strong { color: var(--ink); font-weight: 650; }
 .method { font-size: 13px; color: var(--muted); margin-top: 8px; }
