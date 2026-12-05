@@ -28,7 +28,7 @@ p { margin-bottom: 14px; }
 .skip-link:focus { top: 10px; background: var(--surface); padding: 8px; z-index: 100; }
 
 .site-header, main, footer { width: calc(100% - clamp(32px, 6vw, 112px)); margin-inline: auto; }
-.site-header { display: flex; justify-content: space-between; align-items: center; min-height: 88px; border-bottom: 1px solid #d9a774; gap: 20px; }
+.site-header { display: flex; justify-content: space-between; align-items: center; min-height: 88px; gap: 20px; }
 .wordmark { font: 700 24px/1 var(--serif); text-decoration: none; letter-spacing: -.01em; }
 .wordmark span { margin-right: .15em; }
 main { padding-block: 42px 64px; min-height: calc(100vh - 170px); }
@@ -209,7 +209,7 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 
 /* The cover: the title, the tagline, then every asset's odds for one date, three to a row. */
 /* The cover's own title stands in for the wordmark; the header keeps its links. */
-body:has(.cover) .site-header { border-bottom: 0; min-height: 56px; }
+body:has(.cover) .site-header { min-height: 56px; }
 body:has(.cover) .wordmark { visibility: hidden; }
 body:has(.cover) main { padding-top: 0; }
 /* The pine stands beside the title and the line under it, as tall as the two together. */
