@@ -324,7 +324,8 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
     {onMine && <div className="chart-side">
       <h2>{changing ? 'Change your position' : 'What do you think?'}</h2>
       <p className="hint">{shape ? <><span className="touch-only">Hold and drag</span><span className="mouse-only">Drag</span> on the chart</> : 'These prices are too uneven to draw a shape on.'}</p>
-      {shape && <Trade changing={changing} snapshot={changing ? Object.fromEntries(holdings!.map(leg => [leg.option.name, leg.amount])) : undefined} onTraded={onTraded} prepared={standing ?? (mine && trade ? trade.prepared : null)} live={live} onRequote={() => setAsked(asked + 1)} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
+      {/* The trade form waits for a drawn shape, or a position already held. */}
+      {shape && (mine || changing) && <Trade changing={changing} snapshot={changing ? Object.fromEntries(holdings!.map(leg => [leg.option.name, leg.amount])) : undefined} onTraded={onTraded} prepared={standing ?? (mine && trade ? trade.prepared : null)} live={live} onRequote={() => setAsked(asked + 1)} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
       tick={specs?.tick ?? .01} x={x} width={width} left={LEFT} right={RIGHT} low={low} high={high} now={now} />}
     </div>}
   </div>
