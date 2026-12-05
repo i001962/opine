@@ -58,6 +58,11 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 @media (min-width: 1000px) { .market:has(.chart-layout[data-side]) { max-width: none; } }
 /* The status line sits directly under the question. */
 .facts { font-size: 14px; margin: -10px 0 22px; color: var(--muted); }
+/* Wide: Hide sits on the headline's baseline, over the right edge of the chart, where the chart's own notes end. */
+@media (min-width: 1000px) {
+  main > h1 .hide-chart { position: absolute; right: calc(252px + 28px); bottom: calc(clamp(26px, 3.6vw, 52px) * .28 - 5px); margin: 0; transition: right .5s cubic-bezier(.2, .7, .2, 1); }
+  main:has(.chart-layout[data-open]) > h1 .hide-chart { right: calc(clamp(368px, 34%, 468px) + 28px); }
+}
 /* A quiet word after the headline: folds the chart away, leaving the asset's dates. */
 .hide-chart { padding: 0; border: 0; background: none; cursor: pointer; margin-left: 14px; font: 400 14px/1 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: 0; white-space: nowrap; color: var(--muted); text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: color-mix(in srgb, var(--muted) 50%, transparent); text-underline-offset: 3px; }
 .hide-chart:hover { color: var(--accent); }
