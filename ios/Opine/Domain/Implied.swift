@@ -30,6 +30,13 @@ public struct OptionQuote: Sendable {
         self.name = name; self.bid = bid; self.ask = ask
         self.bidSize = bidSize; self.askSize = askSize; self.mark = mark
     }
+
+    /// A copy with the bid vol replaced, for repricing the book with
+    /// resting bids. Used by `sharesWithBids`.
+    public func withBidIv(_ iv: Double) -> OptionQuote {
+        OptionQuote(strike: strike, type: type, bidIv: iv, askIv: askIv, markIv: markIv,
+                    name: name, bid: bid, ask: ask, bidSize: bidSize, askSize: askSize, mark: mark)
+    }
 }
 
 public struct Chain: Sendable {
@@ -235,4 +242,24 @@ public func normalCdf(_ x: Double) -> Double {
     let t = 1 / (1 + 0.3275911 * abs(x) / sqrt(2))
     let erf = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-x * x / 2)
     return x >= 0 ? (1 + erf) / 2 : (1 - erf) / 2
+}
+
+/// Shares per range if these options' best bids stood at these vols:
+/// the market's shape if those bids filled. The vol of a bid is capped
+/// at the ask vol when the option has one. Returns nil when the shape
+/// cannot be built, or when it comes back on different ranges.
+public func sharesWithBids(_ chain: Chain, _ keep: [Double], _ bids: [String: Double]) -> [Double]? {
+    do {
+        let quotes = chain.quotes.map { quote in
+            let bid = bids[quote.name ?? ""] ?? 0
+            return quote.withBidIv(max(quote.bidIv, quote.askIv > 0 ? min(bid, quote.askIv) : bid))
+        }
+        let result = try impliedDistribution(
+            Chain(forward: chain.forward, spot: chain.spot, years: chain.years,
+                  quotes: quotes, readAt: chain.readAt),
+            keep: keep)
+        return result.ranges.count == keep.count + 1 ? result.shares : nil
+    } catch {
+        return nil
+    }
 }

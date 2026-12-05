@@ -23,6 +23,32 @@ public struct Expiry: Equatable, Hashable, Sendable {
     public init(date: String, at: Double) { self.date = date; self.at = at }
 }
 
+/// What `readAsset` returns: an asset's option dates and its trading rules.
+public struct AssetRead: Sendable {
+    public let expiries: [Expiry]
+    public let specs: Specs?
+    public init(expiries: [Expiry], specs: Specs?) {
+        self.expiries = expiries; self.specs = specs
+    }
+}
+
+/// An asset's trading rules, read off one of its options: Derive sets
+/// them per asset. Nil when any rule is missing, not a number, negative,
+/// or when the price or amount step is not positive.
+public func parseSpecs(_ instruments: [Instrument]) -> Specs? {
+    guard let from = instruments.first(where: { $0.isActive }) ?? instruments.first else { return nil }
+    let specs = Specs(
+        tick: from.tickSize ?? .nan, step: from.amountStep ?? .nan,
+        minimum: from.minimumAmount ?? .nan, baseFee: from.baseFee ?? .nan,
+        takerRate: from.takerFeeRate ?? .nan, makerRate: from.makerFeeRate ?? .nan,
+        feeCap: from.markPriceFeeRateCap ?? .nan)
+    let values = [specs.tick, specs.step, specs.minimum, specs.baseFee,
+                  specs.takerRate, specs.makerRate, specs.feeCap]
+    guard values.allSatisfy({ $0.isFinite && $0 >= 0 })
+        && specs.tick > 0 && specs.step > 0 else { return nil }
+    return specs
+}
+
 /// A settlement date as the site writes it, in UTC.
 public func fullDay(_ at: Double) -> String {
     let formatter = DateFormatter()
@@ -284,7 +310,7 @@ public actor DeriveClient {
 
     private var sent: [Date] = []
     private var assetsCache: (until: Date, value: [String])?
-    private var assetCache: [String: (until: Date, value: [Expiry])] = [:]
+    private var assetCache: [String: (until: Date, value: AssetRead)] = [:]
     private var tickersCache: [String: (until: Date, value: Tickers)] = [:]
 
     public init() {}
@@ -345,8 +371,10 @@ public actor DeriveClient {
         return assets
     }
 
-    /// An asset's option dates, from one read of its instrument list (paged to the end).
-    public func readAsset(_ asset: String) async throws -> [Expiry] {
+    /// An asset's option dates and trading rules, from one read of its
+    /// instrument list (paged to the end). The rules come from an active
+    /// instrument: Derive sets them per asset.
+    public func readAsset(_ asset: String) async throws -> AssetRead {
         if let hit = assetCache[asset], hit.until > Date() { return hit.value }
         var instruments: [Instrument] = []
         for page in 1...10 {
@@ -357,9 +385,11 @@ public actor DeriveClient {
             instruments.append(contentsOf: result.instruments)
             if page >= result.pagination.numPages { break }
         }
-        let expiries = parseExpiries(instruments, nowMs: Date().timeIntervalSince1970 * 1000)
-        assetCache[asset] = (until: Date().addingTimeInterval(5 * 60), value: expiries)
-        return expiries
+        let read = AssetRead(
+            expiries: parseExpiries(instruments, nowMs: Date().timeIntervalSince1970 * 1000),
+            specs: parseSpecs(instruments))
+        assetCache[asset] = (until: Date().addingTimeInterval(5 * 60), value: read)
+        return read
     }
 
     /// One expiry's option tickers. Briefly held: the socket keeps the page current after the first read.

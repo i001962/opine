@@ -2,8 +2,9 @@ import XCTest
 @testable import Opine
 
 /// Unit tests for the ported domain math and Derive wire parsing.
-/// Ported from `test/implied.test.ts`, minus the prepared-orders suite:
-/// trading is deliberately not built in iOS v1.
+/// Ported from `test/implied.test.ts`, minus the held-position suite:
+/// positions are not built in iOS yet, so `change`, `holding` and
+/// `sharesFromHeld` are not ported either.
 ///
 /// These were written without Xcode on a Linux machine and have NOT been
 /// run yet: run them on the Mac with
@@ -392,6 +393,301 @@ final class OpineTests: XCTestCase {
         XCTAssertEqual(chain.quotes[0].strike, 0.038, accuracy: 1e-12)
         XCTAssertEqual(chain.quotes[0].type, .call)
         XCTAssertEqual(chain.forward, 0.0035, accuracy: 1e-12)
+    }
+
+    // MARK: - Prepared orders
+
+    private var orderSpecs: Specs {
+        Specs(tick: 0.1, step: 0.01, minimum: 0.1, baseFee: 0.5,
+              takerRate: 0.0003, makerRate: 0.0001, feeCap: 0.125)
+    }
+
+    /// A flat 60% vol book around 1000 with a 2% spread, deep enough never to be thin.
+    private func orderBook() -> [BookOption] {
+        let strikes = [700.0, 800, 900, 1000, 1100, 1200, 1300]
+        return strikes.flatMap { strike in
+            [OptionType.call, OptionType.put].map { type in
+                let mark = orderBlackPrice(type: type, strike: strike)
+                return OptionQuote(
+                    strike: strike, type: type, bidIv: 0.59, askIv: 0.61, markIv: 0.6,
+                    name: "X-1-\(Int(strike))-\(type.rawValue)",
+                    bid: mark * 0.99, ask: mark * 1.01, bidSize: 1000, askSize: 1000, mark: mark)
+            }
+        }
+    }
+
+    private func orderBlackPrice(type: OptionType, strike: Double) -> Double {
+        let root = 0.6 * sqrt(0.25)
+        let d1 = (log(1000 / strike) + root * root / 2) / root
+        let call = 1000 * normalCdf(d1) - strike * normalCdf(d1 - root)
+        return type == .call ? call : call - 1000 + strike
+    }
+
+    private var orderStrikes: [Double] { [700, 800, 900, 1000, 1100, 1200, 1300] }
+
+    /// A bump in the middle: the user says more in the middle than at the ends.
+    private var bumpKnots: [Knot] {
+        orderStrikes.enumerated().map { index, strike in
+            Knot(strike: strike, value: 3 - abs(Double(index) - 3))
+        }
+    }
+
+    /// Rising to the right: the user says more the higher the price.
+    private var upKnots: [Knot] {
+        orderStrikes.enumerated().map { index, strike in
+            Knot(strike: strike, value: Double(index * index) / 10)
+        }
+    }
+
+    func testDecomposeRebuildsPayoffFromSlopeChanges() {
+        let knots = [
+            Knot(strike: 900, value: 2), Knot(strike: 1000, value: 0),
+            Knot(strike: 1100, value: 1), Knot(strike: 1200, value: 4),
+        ]
+        let legs = decompose(knots, closed: true)
+        func payoff(_ at: Double) -> Double {
+            legs.reduce(0) { sum, leg in
+                sum + leg.units * intrinsic(leg.type, leg.strike, at)
+            }
+        }
+        for knot in knots {
+            XCTAssertEqual(payoff(knot.strike), knot.value, accuracy: 1e-9)
+        }
+        XCTAssertEqual(payoff(5000), 4, accuracy: 1e-9)
+        XCTAssertEqual(payoff(0), 2, accuracy: 1e-9)
+    }
+
+    func testTakeWorstCaseIsCostWithinAmount() throws {
+        let taken = prepare(knots: bumpKnots, book: orderBook(), specs: orderSpecs,
+                            spot: 1000, amount: 500, mode: .take)
+        guard let taken = taken.prepared else {
+            XCTFail("refused: \(taken.refusal?.rawValue ?? "?")")
+            return
+        }
+        XCTAssertLessThanOrEqual(taken.cost, 500)
+        XCTAssertGreaterThan(taken.cost, 470)
+        XCTAssertEqual(taken.cost, taken.premium + taken.fees, accuracy: 1e-9)
+        XCTAssertEqual(taken.maxLoss, taken.cost, accuracy: 1e-6)
+        XCTAssertTrue(taken.legs.contains { $0.side == .sell })
+        XCTAssertTrue(taken.legs.allSatisfy { leg in
+            leg.amount >= orderSpecs.minimum
+                && leg.price == (leg.side == .buy ? leg.option.ask : leg.option.bid)
+        })
+        // Flat past the last strikes: nothing is left short however far the price runs.
+        XCTAssertEqual(taken.pnl(1e7), taken.pnl(1300), accuracy: 1e-6)
+        XCTAssertTrue(taken.maxProfit.isFinite)
+        XCTAssertEqual(taken.regions.count, 1)
+        XCTAssertEqual(taken.pnl(taken.regions[0].from!), 0, accuracy: 1e-6)
+        XCTAssertEqual(taken.pnl(1000), taken.maxProfit, accuracy: 1e-6)
+    }
+
+    func testRestOnlyBuysAndRefusesViewThatNeedsSelling() {
+        let limit: (BookOption) -> Double = { option in floor(option.mark * 1.005 * 10) / 10 }
+        let rested = prepare(knots: upKnots, book: orderBook(), specs: orderSpecs,
+                             spot: 1000, amount: 500, mode: .rest, limit: limit)
+        guard let rested = rested.prepared else {
+            XCTFail("refused: \(rested.refusal?.rawValue ?? "?")")
+            return
+        }
+        XCTAssertTrue(rested.legs.allSatisfy { leg in
+            leg.side == .buy && leg.price == limit(leg.option)
+        })
+        XCTAssertEqual(rested.maxLoss, rested.cost, accuracy: 1e-6)
+        XCTAssertTrue(rested.maxProfit.isInfinite)
+        XCTAssertEqual(
+            prepare(knots: bumpKnots, book: orderBook(), specs: orderSpecs,
+                    spot: 1000, amount: 500, mode: .rest, limit: limit).refusal,
+            .needsSelling)
+    }
+
+    func testRefusesAmountFeesWouldSwallowAndShapesThatAgree() {
+        XCTAssertEqual(
+            prepare(knots: bumpKnots, book: orderBook(), specs: orderSpecs,
+                    spot: 1000, amount: 1, mode: .take).refusal, .small)
+        XCTAssertEqual(
+            prepare(knots: orderStrikes.map { Knot(strike: $0, value: 0) }, book: orderBook(),
+                    specs: orderSpecs, spot: 1000, amount: 500, mode: .take).refusal, .agrees)
+    }
+
+    func testVolAtPriceFindsVol() {
+        guard let option = orderBook().first(where: { $0.strike == 1000 && $0.type == .call }) else {
+            XCTFail("book has no 1000 call")
+            return
+        }
+        XCTAssertEqual(volAtPrice(option, option.mark, 1000, 0.25), 0.6, accuracy: 1e-6)
+        let unpriced = OptionQuote(strike: 1000, type: .call, bidIv: 0, askIv: 0, markIv: 0.6,
+                                   name: option.name, bid: 0, ask: 0, bidSize: 0, askSize: 0,
+                                   mark: option.mark)
+        XCTAssertEqual(volAtPrice(unpriced, 140, 1000, 0.25), 0.7055, accuracy: 1e-3)
+        XCTAssertEqual(volAtPrice(option, 0, 1000, 0.25), 0)
+    }
+
+    func testCostNowRepricesAndNoticesEmptiedBook() {
+        let taken = prepare(knots: bumpKnots, book: orderBook(), specs: orderSpecs,
+                            spot: 1000, amount: 500, mode: .take)
+        guard let taken = taken.prepared else {
+            XCTFail("refused: \(taken.refusal?.rawValue ?? "?")")
+            return
+        }
+        XCTAssertEqual(costNow(taken.legs, orderBook(), orderSpecs, 1000)!, taken.cost, accuracy: 1e-9)
+        let dearer = orderBook().map { option in
+            OptionQuote(strike: option.strike, type: option.type, bidIv: option.bidIv,
+                        askIv: option.askIv, markIv: option.markIv, name: option.name,
+                        bid: option.bid * 0.95, ask: option.ask * 1.05,
+                        bidSize: option.bidSize, askSize: option.askSize, mark: option.mark)
+        }
+        XCTAssertGreaterThan(costNow(taken.legs, dearer, orderSpecs, 1000)!,
+                            taken.cost * (1 + slippage))
+        let noAsks = orderBook().map { option in
+            OptionQuote(strike: option.strike, type: option.type, bidIv: option.bidIv,
+                        askIv: option.askIv, markIv: option.markIv, name: option.name,
+                        bid: option.bid, ask: 0,
+                        bidSize: option.bidSize, askSize: option.askSize, mark: option.mark)
+        }
+        XCTAssertNil(costNow(taken.legs, noAsks, orderSpecs, 1000))
+        let noSize = orderBook().map { option in
+            OptionQuote(strike: option.strike, type: option.type, bidIv: option.bidIv,
+                        askIv: option.askIv, markIv: option.markIv, name: option.name,
+                        bid: option.bid, ask: option.ask,
+                        bidSize: 0.01, askSize: 0.01, mark: option.mark)
+        }
+        XCTAssertNil(costNow(taken.legs, noSize, orderSpecs, 1000))
+    }
+
+    func testHoldsWorstCaseOfRoundedOrdersToAmount() {
+        let quotes: [Double: (bid: Double, ask: Double)] = [
+            1000: (98, 100), 1100: (63, 65), 1200: (38.5, 40.5),
+        ]
+        let tight = quotes.map { strike, prices in
+            OptionQuote(strike: strike, type: .call, bidIv: 0, askIv: 0, markIv: 0,
+                        name: "C\(Int(strike))", bid: prices.bid, ask: prices.ask,
+                        bidSize: 1e6, askSize: 1e6, mark: (prices.bid + prices.ask) / 2)
+        }
+        let taken = prepare(
+            knots: [Knot(strike: 1000, value: 0), Knot(strike: 1100, value: 1), Knot(strike: 1200, value: 0)],
+            book: tight, specs: orderSpecs, spot: 1000, amount: 100, mode: .take)
+        guard let taken = taken.prepared else {
+            XCTFail("refused: \(taken.refusal?.rawValue ?? "?")")
+            return
+        }
+        XCTAssertLessThanOrEqual(taken.maxLoss, 100)
+        let worst = [0.0, 1000, 1100, 1200, 9999].map(taken.pnl).min()!
+        XCTAssertEqual(worst, -taken.maxLoss, accuracy: 1e-9)
+    }
+
+    func testPricesEveryOrderOnSideItEndsUpOn() {
+        let quotes: [Double: (bid: Double, ask: Double)] = [
+            200: (18, 22), 220: (11, 15), 240: (6, 10), 260: (3, 7),
+        ]
+        let nvda = quotes.map { strike, prices in
+            OptionQuote(strike: strike, type: .call, bidIv: 0, askIv: 0, markIv: 0,
+                        name: "C\(Int(strike))", bid: prices.bid, ask: prices.ask,
+                        bidSize: 1e6, askSize: 1e6, mark: (prices.bid + prices.ask) / 2)
+        }
+        let specs = Specs(tick: 0.01, step: 1, minimum: 1, baseFee: 0.5,
+                          takerRate: 0.0003, makerRate: 0.0001, feeCap: 0.125)
+        let taken = prepare(
+            knots: [Knot(strike: 200, value: 0), Knot(strike: 220, value: 5),
+                    Knot(strike: 240, value: 0.01), Knot(strike: 260, value: 0.011)],
+            book: nvda, specs: specs, spot: 200, amount: 40, mode: .take)
+        if let taken = taken.prepared {
+            XCTAssertTrue(taken.legs.allSatisfy { leg in
+                leg.price == (leg.side == .buy ? leg.option.ask : leg.option.bid)
+            })
+            XCTAssertLessThanOrEqual(taken.maxLoss, 40)
+        }
+    }
+
+    func testUsesOneSidedQuotesOnSideEachOrderNeeds() {
+        let oneSided = [
+            OptionQuote(strike: 1000, type: .call, bidIv: 0, askIv: 0, markIv: 0,
+                        name: "C1000", bid: 0, ask: 100, bidSize: 0, askSize: 1e6, mark: 99),
+            OptionQuote(strike: 1100, type: .call, bidIv: 0, askIv: 0, markIv: 0,
+                        name: "C1100", bid: 60, ask: 0, bidSize: 1e6, askSize: 0, mark: 61),
+        ]
+        let taken = prepare(
+            knots: [Knot(strike: 1000, value: 0), Knot(strike: 1100, value: 1)],
+            book: oneSided, specs: orderSpecs, spot: 1000, amount: 100, mode: .take)
+        guard let taken = taken.prepared else {
+            XCTFail("refused: \(taken.refusal?.rawValue ?? "?")")
+            return
+        }
+        XCTAssertEqual(taken.legs.map(\.side), [.buy, .sell])
+    }
+
+    func testRefusesOrdersThatLoseWhereverPriceEnds() {
+        let wide = orderBook().map { option in
+            OptionQuote(strike: option.strike, type: option.type, bidIv: option.bidIv,
+                        askIv: option.askIv, markIv: option.markIv, name: option.name,
+                        bid: option.mark * 0.2, ask: option.mark * 3,
+                        bidSize: option.bidSize, askSize: option.askSize, mark: option.mark)
+        }
+        XCTAssertEqual(
+            prepare(knots: [Knot(strike: 1000, value: 0), Knot(strike: 1100, value: 1)],
+                    book: wide, specs: orderSpecs, spot: 1000, amount: 500, mode: .take).refusal,
+            .unpriced)
+    }
+
+    func testFindsBreakEvenFarPastLastStrike() {
+        let deep = [
+            OptionQuote(strike: 200, type: .call, bidIv: 0, askIv: 0, markIv: 0,
+                        name: "C200", bid: 799, ask: 801, bidSize: 1e6, askSize: 1e6, mark: 800),
+            OptionQuote(strike: 300, type: .call, bidIv: 0, askIv: 0, markIv: 0,
+                        name: "C300", bid: 699, ask: 701, bidSize: 1e6, askSize: 1e6, mark: 700),
+        ]
+        let rested = prepare(
+            knots: [Knot(strike: 200, value: 0), Knot(strike: 300, value: 1)],
+            book: deep, specs: orderSpecs, spot: 1000, amount: 100, mode: .rest, limit: { _ in 800 })
+        guard let rested = rested.prepared else {
+            XCTFail("refused: \(rested.refusal?.rawValue ?? "?")")
+            return
+        }
+        XCTAssertEqual(rested.regions.count, 1)
+        XCTAssertGreaterThan(rested.regions[0].from!, 1000)
+        XCTAssertEqual(rested.pnl(rested.regions[0].from!), 0, accuracy: 1e-6)
+    }
+
+    // MARK: - A dragged curve stays a valid distribution
+
+    func testDraggedCurveStaysValidDistribution() throws {
+        let tickers = try fixtureTickers()
+        let chain = try parseChain(tickers, expiryAt: Date.UTC(2026, 11, 25, 8) / 1000)
+        let implied = try impliedDistribution(chain)
+        guard let fit = fitShares(implied.ranges, implied.shares) else {
+            XCTFail("fixture has no fitted curve")
+            return
+        }
+        let market = priceCurve(fit)
+        let moved = reshape(fit, times: 1.1, spread: 0.8)
+        let leaned = lean(fit, side: "left", times: 1.2)!
+        let tilted = tilt(fit, side: "right", times: 1.15)!
+        let peaked = peak(fit, times: 1.3)
+        for curve in [moved, leaned, tilted, peaked] {
+            XCTAssertNoThrow(try validateCoefficients(curve))
+            let user = priceCurve(curve)
+            let own = implied.ranges.map { range in
+                let aboveLower = range.lower.map { movedShareAtOrAbove(implied.ranges, implied.shares, market, user, $0) } ?? 1
+                let aboveUpper = range.upper.map { movedShareAtOrAbove(implied.ranges, implied.shares, market, user, $0) } ?? 0
+                return aboveLower - aboveUpper
+            }
+            XCTAssertEqual(own.reduce(0, +), 1, accuracy: 1e-9)
+            XCTAssertTrue(own.allSatisfy { $0 >= -1e-12 })
+        }
+    }
+
+    func testBandSharesSumToOne() throws {
+        let tickers = try fixtureTickers()
+        let chain = try parseChain(tickers, expiryAt: Date.UTC(2026, 11, 25, 8) / 1000)
+        let implied = try impliedDistribution(chain)
+        XCTAssertEqual(implied.shares.reduce(0, +), 1, accuracy: 1e-12)
+        let edges = rangeEdges(implied.ranges)
+        func side(_ shift: Double) throws -> [Double] {
+            try impliedDistribution(chain, keep: edges, shift: shift).shares
+        }
+        if implied.slack.below + implied.slack.above > 0 {
+            XCTAssertEqual(try side(-implied.slack.below).reduce(0, +), 1, accuracy: 1e-12)
+            XCTAssertEqual(try side(implied.slack.above).reduce(0, +), 1, accuracy: 1e-12)
+        }
     }
 }
 

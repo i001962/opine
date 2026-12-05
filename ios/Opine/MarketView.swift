@@ -2,8 +2,9 @@ import SwiftUI
 
 /// The market screen: `/?asset=X&expiry=D` on the web. The asset and date
 /// are pickers in the headline; the chart, facts line and method note
-/// follow `src/components/Market.tsx`. Read-only in v1: no trading, no
-/// wallet, no positions.
+/// follow `src/components/Market.tsx`. Read-only in the sense that
+/// nothing is sent: step 2 adds the user's shape and a prepared trade,
+/// but the final button only says trading is not connected.
 @MainActor
 public final class MarketViewModel: ObservableObject {
     @Published public private(set) var assets: [String] = []
@@ -17,10 +18,34 @@ public final class MarketViewModel: ObservableObject {
     @Published public private(set) var error: String?
     @Published public private(set) var loading = true
 
+    /// The market curve fitted through the shares, as the chart draws it.
+    @Published public private(set) var marketFit: Coefficients?
+    /// The user's curve, once they have drawn one. Nil until the first drag.
+    @Published public private(set) var mine: Coefficients?
+    /// The asset's trading rules, read with its dates.
+    @Published public private(set) var specs: Specs?
+    /// The stake, as typed.
+    @Published public private(set) var amount = "100"
+    @Published public private(set) var mode: TradeMode = .take
+    /// The held quote: the orders, sizes, figures and P&L prepared from
+    /// the shape, amount and mode. Prepared when any of those changes,
+    /// every ten seconds after that, or on demand — and standing still
+    /// in between.
+    @Published public private(set) var prepared: PrepareResult?
+    /// What the held orders cost this second, at the book's prices now.
+    @Published public private(set) var liveCost: Double?
+    /// The market's shape if the resting orders filled.
+    @Published public private(set) var afterShares: [Double]?
+    /// True while the user is shaping the curve: the market is held as
+    /// it was when the gesture began, and the live picture returns when
+    /// the hand lets go.
+    @Published public private(set) var shaping = false
+
     private let client = DeriveClient.shared
     private var socket: LiveSocket?
     private var edges: [Double]?
     private var loadID = UUID()
+    private var requoteTask: Task<Void, Never>?
 
     public init() {}
 
@@ -36,15 +61,16 @@ public final class MarketViewModel: ObservableObject {
             self.assets = assets
             let asset = assets.first(where: { $0 == wantedAsset }) ?? assets[0]
             self.asset = asset
-            let expiries = try await client.readAsset(asset)
+            let read = try await client.readAsset(asset)
             guard loadID == id else { return }
-            guard !expiries.isEmpty else { throw DomainError.invalid("Derive lists no \(asset) option dates right now.") }
-            self.expiries = expiries
+            guard !read.expiries.isEmpty else { throw DomainError.invalid("Derive lists no \(asset) option dates right now.") }
+            self.expiries = read.expiries
+            self.specs = read.specs
             let week = 7 * 24 * 60 * 60.0
             let now = Date().timeIntervalSince1970
-            let expiry = expiries.first(where: { $0.date == wantedDate })
-                ?? expiries.first(where: { $0.at - now >= week })
-                ?? expiries[expiries.count - 1]
+            let expiry = read.expiries.first(where: { $0.date == wantedDate })
+                ?? read.expiries.first(where: { $0.at - now >= week })
+                ?? read.expiries[read.expiries.count - 1]
             self.expiry = expiry
             let tickers = try await client.readTickers(asset: asset, expiry: expiry)
             guard loadID == id else { return }
@@ -65,6 +91,9 @@ public final class MarketViewModel: ObservableObject {
         chain = nil
         band = nil
         edges = nil
+        setMine(nil)
+        amount = "100"
+        mode = .take
         await load(asset: asset, expiry: nil)
     }
 
@@ -75,6 +104,9 @@ public final class MarketViewModel: ObservableObject {
         chain = nil
         band = nil
         edges = nil
+        setMine(nil)
+        amount = "100"
+        mode = .take
         await load(asset: asset, expiry: expiry.date)
     }
 
@@ -86,6 +118,7 @@ public final class MarketViewModel: ObservableObject {
         edges = rangeEdges(implied.ranges)
         self.chain = chain
         self.implied = implied
+        marketFit = fitShares(implied.ranges, implied.shares)
         band = makeBand(chain: chain, implied: implied)
     }
 
@@ -105,17 +138,24 @@ public final class MarketViewModel: ObservableObject {
     public func cancel() {
         socket?.stop()
         socket = nil
+        requoteTask?.cancel()
+        requoteTask = nil
     }
 
     private func applyLive(tickers: Tickers) {
+        // While the user is shaping, the market is held as it was when
+        // the gesture began; the live picture returns on release.
+        guard !shaping else { return }
         guard let expiry, let edges else { return }
         do {
             let chain = try parseChain(tickers, expiryAt: expiry.at)
             let implied = try impliedDistribution(chain, keep: edges)
             self.chain = chain
             self.implied = implied
+            marketFit = fitShares(implied.ranges, implied.shares)
             band = makeBand(chain: chain, implied: implied)
             error = nil
+            updateLiveCost()
         } catch {
             // A tick that cannot be read shows the error and keeps the
             // last good chart; it never leaves an empty or flat chart.
@@ -135,6 +175,130 @@ public final class MarketViewModel: ObservableObject {
               let wide = side(implied.slack.above) else { return nil }
         return (narrow, wide)
     }
+
+    // MARK: - The user's curve
+
+    /// The user's shape read as shares per range: the market's own
+    /// answers, read at the price the user's curve maps to on the market
+    /// curve. Nil when the market curve cannot be fitted — then the
+    /// comparison is withheld.
+    public var ownShares: [Double]? {
+        guard let mine, let market = marketFit.map(priceCurve),
+              let implied else { return nil }
+        let user = priceCurve(mine)
+        func above(_ price: Double?, _ open: Double) -> Double {
+            guard let price else { return open }
+            return movedShareAtOrAbove(implied.ranges, implied.shares, market, user, price)
+        }
+        return implied.ranges.map { range in
+            above(range.lower, 1) - above(range.upper, 0)
+        }
+    }
+
+    /// Set the user's curve. Nil removes it and clears the trade.
+    public func setMine(_ next: Coefficients?) {
+        mine = next
+        if next == nil {
+            requoteTask?.cancel()
+            requoteTask = nil
+            prepared = nil
+            afterShares = nil
+            liveCost = nil
+        } else {
+            prepareTrade()
+            startRequoteTimer()
+        }
+    }
+
+    public func setAmount(_ text: String) {
+        amount = text
+        if mine != nil {
+            prepareTrade()
+            startRequoteTimer()
+        }
+    }
+
+    public func setMode(_ next: TradeMode) {
+        mode = next
+        if mine != nil {
+            prepareTrade()
+            startRequoteTimer()
+        }
+    }
+
+    /// Prepare the held quote again, on demand.
+    public func requote() {
+        if mine != nil { prepareTrade() }
+    }
+
+    /// The hold starts: freeze the market picture until the hand lets go.
+    public func beginShaping() {
+        shaping = true
+    }
+
+    /// The hand lets go: the trade is prepared, and the live picture returns.
+    public func endShaping() {
+        guard shaping else { return }
+        shaping = false
+        if mine != nil { prepareTrade() }
+        if let socket { applyLive(tickers: socket.tickers) }
+    }
+
+    private func startRequoteTimer() {
+        requoteTask?.cancel()
+        requoteTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                guard !Task.isCancelled else { return }
+                self?.prepareTrade()
+            }
+        }
+    }
+
+    /// Prepare the held quote from the shape, amount and mode, and the
+    /// resulting shape for a resting trade. A take is sized 2% under the
+    /// amount, so the quoted price can move a little without pushing it
+    /// over; a rest is sized to the amount.
+    private func prepareTrade() {
+        guard let mine, let market = marketFit.map(priceCurve),
+              let implied, let chain, let specs,
+              chain.spot > 0, let ownShares else {
+            prepared = nil
+            afterShares = nil
+            liveCost = nil
+            return
+        }
+        let user = priceCurve(mine)
+        let knots = targetAtStrikes(implied.ranges, implied.shares, ownShares)
+        let amountValue = Double(amount) ?? 0
+        let sized = mode == .take ? amountValue / (1 + slippage) : amountValue
+        let result = prepare(
+            knots: knots, book: chain.quotes, specs: specs, spot: chain.spot,
+            amount: sized, mode: mode,
+            limit: { option in restLimit(option, user, market, specs.tick) })
+        prepared = result
+        if mode == .rest, let ready = result.prepared {
+            let bids = ready.legs.map { leg in
+                (leg.option.name ?? "", volAtPrice(leg.option, leg.price, chain.forward, chain.years))
+            }
+            afterShares = !bids.isEmpty && bids.allSatisfy { $0.1 > 0 }
+                ? sharesWithBids(chain, rangeEdges(implied.ranges), Dictionary(uniqueKeysWithValues: bids))
+                : nil
+        } else {
+            afterShares = nil
+        }
+        updateLiveCost()
+    }
+
+    /// What the held orders cost this second, at the book's prices now.
+    private func updateLiveCost() {
+        guard let ready = prepared?.prepared, mode == .take,
+              let chain, let specs, chain.spot > 0 else {
+            liveCost = nil
+            return
+        }
+        liveCost = costNow(ready.legs, chain.quotes, specs, chain.spot)
+    }
 }
 
 public struct MarketView: View {
@@ -149,37 +313,99 @@ public struct MarketView: View {
     }
 
     public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                headline
-                if let error = viewModel.error, viewModel.implied == nil {
-                    Text(error)
-                        .foregroundStyle(.red)
-                        .accessibilityLabel("Error: \(error)")
-                }
-                if viewModel.loading && viewModel.implied == nil {
-                    ProgressView("Reading Derive…")
-                        .frame(maxWidth: .infinity, alignment: .center)
-                }
-                if let implied = viewModel.implied, let chain = viewModel.chain, let expiry = viewModel.expiry {
-                    if let error = viewModel.error {
-                        Text(error).foregroundStyle(.red).font(.callout)
+        GeometryReader { geometry in
+            ScrollView {
+                if geometry.size.width >= 1000 {
+                    HStack(alignment: .top, spacing: 24) {
+                        mainColumn
+                        sideColumn.frame(width: 360)
                     }
-                    facts(chain: chain, implied: implied, expiry: expiry)
-                    DistributionChartView(
-                        ranges: implied.ranges, shares: implied.shares,
-                        band: viewModel.band, now: chain.spot == 0 ? nil : chain.spot,
-                        probe: $probe
-                    )
-                    method(chain: chain, implied: implied)
+                    .padding()
+                } else {
+                    VStack(alignment: .leading, spacing: 16) {
+                        mainColumn
+                        sideColumn
+                    }
+                    .padding()
                 }
             }
-            .padding()
+            .scrollDisabled(viewModel.shaping)
         }
         .navigationTitle("Opine")
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load(asset: initialAsset, expiry: initialExpiry) }
         .onDisappear { viewModel.cancel() }
+    }
+
+    private var mainColumn: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            headline
+            if let error = viewModel.error, viewModel.implied == nil {
+                Text(error)
+                    .foregroundStyle(.red)
+                    .accessibilityLabel("Error: \(error)")
+            }
+            if viewModel.loading && viewModel.implied == nil {
+                ProgressView("Reading Derive…")
+                    .frame(maxWidth: .infinity, alignment: .center)
+            }
+            if let implied = viewModel.implied, let chain = viewModel.chain, let expiry = viewModel.expiry {
+                if let error = viewModel.error {
+                    Text(error).foregroundStyle(.red).font(.callout)
+                }
+                facts(chain: chain, implied: implied, expiry: expiry)
+                DistributionChartView(
+                    ranges: implied.ranges, shares: implied.shares,
+                    band: viewModel.band, now: chain.spot == 0 ? nil : chain.spot,
+                    probe: $probe,
+                    mine: viewModel.mine, marketFit: viewModel.marketFit,
+                    after: viewModel.afterShares,
+                    onMine: { viewModel.setMine($0) },
+                    onShapingChanged: { shaping in
+                        if shaping { viewModel.beginShaping() } else { viewModel.endShaping() }
+                    }
+                )
+                method(chain: chain, implied: implied)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The trade column is reserved before a shape is drawn — it holds
+    /// the drag hint — so the chart keeps its width when the first drag
+    /// begins.
+    private var sideColumn: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if viewModel.implied != nil {
+                Text("Make your move")
+                    .font(.headline)
+                if viewModel.marketFit == nil {
+                    Text("These prices are too uneven to draw a shape on.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                } else if viewModel.mine == nil {
+                    Text("Hold a finger on the chart, then drag to draw the shape you believe in. A quick drag just reads the odds.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                if viewModel.marketFit != nil {
+                    TradeView(
+                        prepared: viewModel.prepared,
+                        liveCost: viewModel.liveCost,
+                        amount: viewModel.amount,
+                        onAmount: { viewModel.setAmount($0) },
+                        mode: viewModel.mode,
+                        onMode: { viewModel.setMode($0) },
+                        tick: viewModel.specs?.tick ?? 0.01,
+                        low: viewModel.implied.map { plotOf($0.ranges, $0.shares).low } ?? 0,
+                        high: viewModel.implied.map { plotOf($0.ranges, $0.shares).high } ?? 1,
+                        now: viewModel.chain?.spot,
+                        onRequote: { viewModel.requote() }
+                    )
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var headline: some View {

@@ -44,7 +44,7 @@ public final class CoverViewModel: ObservableObject {
             let listed: [(asset: String, expiries: [Expiry])] = await withTaskGroup(of: (String, [Expiry]).self) { group in
                 for asset in assets {
                     group.addTask { [client] in
-                        (asset, (try? await client.readAsset(asset)) ?? [])
+                        (asset, (try? await client.readAsset(asset))?.expiries ?? [])
                     }
                 }
                 var out: [(String, [Expiry])] = []

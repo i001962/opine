@@ -24,18 +24,33 @@ Canvas.
   and an ask. A failed or too-sparse read is an error, never an empty or
   flat chart. Live updates over Derive's websocket, about once a second,
   reconnecting every 3 s on a drop.
+- **Reshape** (step 2a): hold a finger on the chart for 180 ms, then
+  drag to draw the shape you believe in — sideways moves every price,
+  up is taller and narrower, down flatter and wider; an outer fifth
+  pulls that tail alone; lifting a tail draws the centre toward it.
+  Pinch narrows or widens; Sharpen/Flatten buttons sharpen or flatten.
+  A quick drag only reads the odds, and a swipe still scrolls. The
+  chart outlines itself when the hold registers. The trade panel is
+  prepared when the hand lets go, not during the drag, and the market is
+  held as it was when the gesture began.
+- **Trade preview** (step 2b, `TradeView`): the orders, sizes, figures
+  and P&L line for taking the trade now or resting orders at your own
+  fair price, held still and re-prepared every ten seconds or on
+  demand. One number follows the book — what the held orders cost this
+  second, on the button. The final button says trading is not
+  connected; nothing is signed or sent.
 - **Honesty**: these are the odds that option prices imply, not a
   forecast. They are risk-neutral — what option prices imply, including
   what traders pay for protection. The market screen says how much of
   the shape comes from real two-sided quotes.
 
-## What v1 does NOT do
+## What this build does NOT do
 
 No trading, no wallet connect, no session keys, no positions, no
-orders. The web app's trading (`src/domain/orders.ts`,
-`src/lib/account.ts`, `src/lib/session.ts`, `Execute`/`Trade`/
-`Positions`/`Wallets`) is testnet-only and not live on mainnet; iOS v1
-is read-only on purpose. That is the next design, not a missing import.
+orders sent. The web app's trading (`src/lib/account.ts`,
+`src/lib/session.ts`, `Execute`/`Positions`/`Wallets`) is testnet-only
+and not live on mainnet; iOS prepares orders for display only. That is
+the next design, not a missing import.
 
 ## Port map
 
@@ -47,10 +62,12 @@ is read-only on purpose. That is the next design, not a missing import.
 | `Opine/DeriveClient.swift` | `src/lib/derive-wire.ts` + `src/lib/derive.ts` (ticker parsing, decimal strikes like `0_038`, REST, 20 reads per 5 s, 10 s ticker / 5 min list cache) |
 | `Opine/LiveSocket.swift` | `src/lib/live.ts` (websocket, `ticker_slim.<instrument>.1000`) |
 | `Opine/CoverView.swift` | `src/components/Cover.tsx` + `CoverCards.tsx` |
+| `Opine/Domain/Orders.swift` | `src/domain/orders.ts` (target payoff, decompose, Take/Rest pricing, fees, worst case; no held-position helpers — positions are not built) |
+| `Opine/TradeView.swift` | `src/components/Trade.tsx` (amount, Take/Rest, stats, P&L, orders, final button; held quote) |
 | `Opine/MarketView.swift` | `src/components/Market.tsx` |
-| `Opine/DistributionChartView.swift` | `src/components/DistributionChart.tsx` (bars, curve, band, Now marker; no user curve, no trade panel) |
+| `Opine/DistributionChartView.swift` | `src/components/DistributionChart.tsx` (bars, curve, band, Now marker, user curve, Rest shape, 180 ms hold shaping) |
 | `Opine/MiniChartView.swift` | `src/components/MiniChart.tsx` |
-| `OpineTests/OpineTests.swift` | `test/implied.test.ts` (flat-vol lognormal, skew, the 44.0382% uneven-strike case, live ETH 25 Dec 2026 fixture, band, lean/tilt/peak, middle price, curve fit) |
+| `OpineTests/OpineTests.swift` | `test/implied.test.ts` (flat-vol lognormal, skew, the 44.0382% uneven-strike case, live ETH 25 Dec 2026 fixture, band, lean/tilt/peak, middle price, curve fit, prepared orders) |
 
 ## Run it
 
