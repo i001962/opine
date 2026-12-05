@@ -231,8 +231,12 @@ body:has(.cover) main { padding-top: 0; }
 .mini-now { stroke: var(--accent); stroke-width: 1.5; }
 .mini-probe, .chart-probe { stroke: var(--ink); stroke-opacity: .5; stroke-width: 1; }
 .mini .mini-at { fill: var(--ink); font-weight: 650; }
-/* The reading used to be drawn in the chart's bottom strip; this closes the room it left. */
-.distribution-legend:has(.chart-read) { margin-top: -8px; }
+/* On a wide chart the reading and legend sit in its top right corner, where the odds are thin; pointers pass through to the chart. */
+@media (min-width: 700px) {
+  .distribution-legend { position: absolute; top: 0; right: 0; flex-direction: column; align-items: flex-end; gap: 4px; margin: 0; pointer-events: none; }
+  .distribution-legend .chart-read { margin: 0 0 4px; }
+  .distribution-reset { pointer-events: auto; }
+}
 .chart-read { margin-right: auto; color: var(--ink); font-weight: 650; font-size: 13px; font-variant-numeric: tabular-nums; }
 .other-dates { margin-block: 28px 20px; }
 .other-dates .cover-date { font-size: 18px; margin-bottom: 12px; }

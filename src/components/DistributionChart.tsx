@@ -305,7 +305,6 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
         {reading ? probe !== null && <line className="chart-probe" pointerEvents="none" x1={x(reading.at)} x2={x(reading.at)} y1={axis} y2={TOP} />
           : <text x={plotLeft + plotWidth / 2} y={HEIGHT - 6} textAnchor="middle">Price at expiry (USD)</text>}
       </svg>
-    </div>
     <div className="distribution-legend">
       {reading && <b className="chart-read">{formatPrice(reading.at)}: {reading.sides.below} below, {reading.sides.above} above{reading.mineAbove !== undefined && `. You say ${formatChance(reading.mineAbove)} above`}</b>}
       <span className="distribution-crowd">Market</span>
@@ -317,6 +316,7 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
       {ranges.filter(range => (range.lower === null || range.upper === null) && !bars.some(bar => bar.range === range))
         .map(range => <span key={range.tierId}>{describe(range)}</span>)}
       {own && onMine && <button type="button" className="distribution-reset" onClick={() => onMine(null)}>Reset</button>}
+    </div>
     </div>
     {children}
     </div>
