@@ -206,11 +206,16 @@ function Chart({ note, depth, ranges, shares, now, band, mine, onMine, book, spe
   // The side panel is a narrow prompt until a first shape is let go of (widening under a dragging hand would move the
   // chart it is drawing on), then stays wide until the shape is reset.
   const [drawn, setDrawn] = useState(false)
+  // The key to the marks shows once the pointer has rested on the chart, and goes when it moves again.
+  const [dwell, setDwell] = useState(false)
+  const resting = useRef<ReturnType<typeof setTimeout>>(undefined)
   if (drawn !== (!!mine && (drawn || !shaping))) setDrawn(!drawn)
   const open = drawn || changing
   return <div className="chart-layout" data-side={onMine ? 'true' : undefined} data-open={open ? 'true' : undefined}>
     <div className="chart-main">
-    <div className="chart-frame" data-shaping={shaping ? 'true' : undefined}>
+    <div className="chart-frame" data-dwell={dwell && !shaping ? 'true' : undefined}
+      onPointerMove={() => { setDwell(false); clearTimeout(resting.current); resting.current = setTimeout(() => setDwell(true), 600) }}
+      onPointerLeave={() => { setDwell(false); clearTimeout(resting.current) }}>
       <svg ref={element} className="chart" data-editing={shape ? 'true' : undefined} data-held={held ? 'true' : undefined} viewBox={`0 0 ${width} ${HEIGHT}`} role="img" aria-label="Probability distribution of the price at expiry" tabIndex={0} aria-describedby={descriptionId}
         onPointerDown={event => {
           if (event.pointerType === 'touch') {
