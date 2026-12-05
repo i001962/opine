@@ -115,6 +115,9 @@ export function decompose(knots: readonly Knot[], closed: boolean): { strike: nu
 
 const intrinsic = (type: 'C' | 'P', strike: number, price: number) => Math.max(0, type === 'C' ? price - strike : strike - price)
 const signed = (leg: Leg) => (leg.side === 'buy' ? 1 : -1) * leg.amount
+/** One order's own profit at a price at expiry, its premium and fee included. The orders' parts add up to the whole trade's. */
+export const partOf = (leg: Leg) => (price: number) =>
+  signed(leg) * (Math.max(0, leg.option.type === 'C' ? price - leg.option.strike : leg.option.strike - price) - leg.price) - leg.fee
 
 /**
  * How a set of options (amounts signed: bought positive, sold negative) ends at expiry after `cost`: the profit at any

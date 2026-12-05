@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { change, costNow, decompose, holding, prepare, sharesFromHeld, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type HeldLeg, type Knot } from '@/domain/orders'
+import { change, costNow, partOf, decompose, holding, prepare, sharesFromHeld, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type HeldLeg, type Knot } from '@/domain/orders'
 import { byOrderliness, impliedDistribution, normalCdf, sharesWithBids, type OptionQuote } from '@/domain/implied'
 import { CURVE_TOLERANCE, curveFromShares, curveGap, fitShares, LOOSEST_CURVE, lean, middlePrice, movedShareAtOrAbove, peak, tilt, priceCurve, rangeEdges, rangesFromBoundaries, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
 import { parseChain, parseExpiries } from '@/lib/derive-wire'
@@ -222,6 +222,7 @@ describe('prepared orders', () => {
     if (!('legs' in taken)) throw new Error(taken.refused)
     expect(taken.cost).toBeLessThanOrEqual(500)
     expect(taken.cost).toBeGreaterThan(470)
+    for (const price of [700, 1000, 1300]) expect(taken.legs.reduce((sum, leg) => sum + partOf(leg)(price), 0)).toBeCloseTo(taken.pnl(price), 6)
     expect(taken.cost).toBeCloseTo(taken.premium + taken.fees, 9)
     expect(taken.maxLoss).toBeCloseTo(taken.cost, 6)
     expect(taken.legs.some(leg => leg.side === 'sell')).toBe(true)

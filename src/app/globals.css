@@ -168,6 +168,11 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .trade-probe line { stroke: var(--ink); stroke-opacity: .45; } .trade-probe circle { fill: var(--blue); stroke: var(--surface); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .trade-where .profit { color: var(--win); } .trade-where .loss { color: var(--lose); }
 .trade-line { fill: none; stroke: var(--blue); stroke-width: 2.4; stroke-linejoin: round; }
+.trade-part { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 5; }
+.trade-orders .hint { margin: 2px 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trade-orders .hint b { color: var(--ink); font-weight: 650; }
+.trade-orders tbody tr { cursor: default; outline: none; }
+.trade-orders tbody tr:is(:hover, [aria-current]) { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .trade-orders { font-size: 14px; margin-block: 8px 14px; }
 .trade-orders summary { cursor: pointer; width: fit-content; padding-block: 6px; }
 /* A small ledger: quiet headings, a hairline between rows, figures set right so they line up. */
