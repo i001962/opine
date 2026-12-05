@@ -92,7 +92,7 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .chart-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-block: 4px 14px; font-size: 14px; }
 /* Undoing a drawn shape is a quiet word beside its legend entry, not a button competing with the chart. */
 /* Reset sits at the far end of the legend, under the chart's right edge. */
-.distribution-reset { margin: 0 0 0 auto; padding: 6px 0; border: 0; background: none; font: inherit; color: var(--ink); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.distribution-reset { margin: 0; padding: 6px 0; border: 0; background: none; font: inherit; color: var(--ink); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
 .distribution-reset:hover { color: var(--accent); }
 .distribution-reset:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .chart-tools .hint { margin: 0; }
@@ -228,8 +228,12 @@ body:has(.cover) main { padding-top: 0; }
 .mini .chart-crowd-curve { stroke-width: 2; stroke-linejoin: round; }
 .mini-now { stroke: var(--accent); stroke-width: 1.5; }
 .mini-probe, .chart-probe { stroke: var(--ink); stroke-opacity: .5; stroke-width: 1; }
-.mini .mini-at, .chart .chart-read { fill: var(--ink); font-weight: 650; }
-.other-dates { margin-top: clamp(40px, 6vw, 72px); }
+.mini .mini-at { fill: var(--ink); font-weight: 650; }
+/* The reading used to be drawn in the chart's bottom strip; this closes the room it left. */
+.distribution-legend:has(.chart-read) { margin-top: -8px; }
+.chart-read { margin-right: auto; color: var(--ink); font-weight: 650; font-size: 13px; font-variant-numeric: tabular-nums; }
+.other-dates { margin-block: 28px 20px; }
+.other-dates .cover-date { font-size: 18px; margin-bottom: 12px; }
 /* The chart above already says the price now, and the cards are narrower here. */
 .other-dates .cover-card-head span { display: none; }
 .other-dates .cover-card-head b { font-size: 20px; }

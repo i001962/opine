@@ -187,6 +187,11 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
 
   // On a wide screen the trade sits beside the chart. Its column is there before a shape is drawn, so the chart
   // does not change width under the hand when the first drag begins.
+  // Under the pointer, the chance either side of that price; left alone, either side of the market's middle price.
+  const reading = market ? (() => {
+    const at = probe ?? middlePrice(ranges, shares, market, low, high)
+    return { at, sides: chanceEitherSide(ranges, shares, market, at), mineAbove: own?.above?.(at, 0) }
+  })() : null
   return <div className="chart-layout" data-side={onMine ? 'true' : undefined}>
     <div className="chart-main">
     <div className="chart-frame">
@@ -297,18 +302,12 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
           x={x(tick)} y={HEIGHT - 28} textAnchor={x(tick) < 40 ? 'start' : x(tick) > width - 40 ? 'end' : 'middle'}>
           {formatPrice(tick)}
         </text>)}
-        {market ? (() => {
-          // Under the pointer, the chance either side of that price; left alone, either side of the market's middle price.
-          const at = probe ?? middlePrice(ranges, shares, market, low, high)
-          const sides = chanceEitherSide(ranges, shares, market, at), mineAbove = own?.above?.(at, 0)
-          return <g pointerEvents="none">
-            {probe !== null && <line className="chart-probe" x1={x(at)} x2={x(at)} y1={axis} y2={TOP} />}
-            <text className="chart-read" x={plotLeft + plotWidth / 2} y={HEIGHT - 6} textAnchor="middle">{formatPrice(at)}: {sides.below} below, {sides.above} above{mineAbove !== undefined && `. You say ${formatChance(mineAbove)} above`}</text>
-          </g>
-        })() : <text x={plotLeft + plotWidth / 2} y={HEIGHT - 6} textAnchor="middle">Price at expiry (USD)</text>}
+        {reading ? probe !== null && <line className="chart-probe" pointerEvents="none" x1={x(reading.at)} x2={x(reading.at)} y1={axis} y2={TOP} />
+          : <text x={plotLeft + plotWidth / 2} y={HEIGHT - 6} textAnchor="middle">Price at expiry (USD)</text>}
       </svg>
     </div>
     <div className="distribution-legend">
+      {reading && <b className="chart-read">{formatPrice(reading.at)}: {reading.sides.below} below, {reading.sides.above} above{reading.mineAbove !== undefined && `. You say ${formatChance(reading.mineAbove)} above`}</b>}
       <span className="distribution-crowd">Market</span>
       {bars.some(bar => bar.tail) && <span className="distribution-tail">Past the last strike</span>}
       {bands.length > 0 && <span className="distribution-band">Bid to ask</span>}

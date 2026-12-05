@@ -106,6 +106,7 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, specs,
         {read.implied.quoted * 2 < read.implied.strikes && <strong> Thin book: {read.implied.quoted} of {read.implied.strikes} strikes have both a bid and an ask.</strong>}
       </p>
       <DistributionChart ranges={read.implied.ranges} shares={read.implied.shares} now={read.chain.spot || undefined} band={read.band} mine={mine} onMine={next => setMine(next ?? base)} held={held} base={base} onTraded={() => setTimeout(reload, 3_000)} book={read.chain.quotes} specs={specs} reprice={read.reprice} forward={read.chain.forward} years={read.chain.years}>
+      {children}
       <details className="method">
         <summary>How it works</summary>
         <ul>
@@ -117,7 +118,6 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, specs,
           <li>The market&apos;s price for {asset} on that date is {formatPrice(read.chain.forward)}.</li>
         </ul>
       </details>
-      {children}
       </DistributionChart>
     </section>}
   </>
