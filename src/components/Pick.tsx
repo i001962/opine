@@ -24,7 +24,8 @@ export function Pick({ label, value, options, onPick }: { label: string; value: 
     return () => document.removeEventListener('pointerdown', outside)
   }, [open])
   return <span className="pick" ref={root}
-    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false) }}
+    // Safari gives a tapped link no focus, so a blur with nowhere to go may be a tap on an option: the press listener above covers outside presses.
+    onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false) }}
     onKeyDown={event => {
       if (!open) return
       const all = links(), at = all.indexOf(document.activeElement as HTMLElement)
