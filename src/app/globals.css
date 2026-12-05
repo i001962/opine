@@ -59,7 +59,7 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 /* The status line sits directly under the question. */
 .facts { font-size: 14px; margin: -10px 0 22px; color: var(--muted); }
 /* A quiet word after the headline: folds the chart away, leaving the asset's dates. */
-.hide-chart { margin-left: 14px; font: 400 14px/1 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: 0; white-space: nowrap; color: var(--muted); text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: color-mix(in srgb, var(--muted) 50%, transparent); text-underline-offset: 3px; }
+.hide-chart { padding: 0; border: 0; background: none; cursor: pointer; margin-left: 14px; font: 400 14px/1 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: 0; white-space: nowrap; color: var(--muted); text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: color-mix(in srgb, var(--muted) 50%, transparent); text-underline-offset: 3px; }
 .hide-chart:hover { color: var(--accent); }
 .facts strong { color: var(--ink); font-weight: 650; }
 .method { font-size: 13px; color: var(--muted); margin-top: 8px; }
@@ -76,7 +76,13 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .chart:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .chart:focus:not(:focus-visible) { outline: none; }
 .chart text { font-family: inherit; font-size: 12px; fill: var(--muted); }
-.chart-frame { position: relative; }
+.chart-frame { position: relative; max-height: 900px; transition: max-height .5s ease, opacity .35s ease; }
+/* Hidden: the chart eases shut and the side panel goes, leaving the dates under it with none marked. */
+[data-hidden] .chart-frame { max-height: 0; opacity: 0; overflow: hidden; pointer-events: none; }
+.chart-layout[data-side][data-hidden][data-hidden] { grid-template-columns: minmax(0, 1fr) 0px; gap: 0; }
+[data-hidden] .chart-side, [data-hidden] .other-dates .cover-date { display: none; }
+[data-hidden] .other-dates { margin-top: 0; }
+[data-hidden] .cover-card[aria-current]:not(:hover) { border-color: var(--line); background: color-mix(in srgb, var(--sunk) 45%, transparent); }
 .chart-axis { stroke: #b98a5a; }
 .chart-crowd-bar { stroke: none; }
 /* The tails beyond the listed strikes: the same dots, fainter, inside a dashed outline. */

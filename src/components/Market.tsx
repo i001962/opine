@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { Pick } from './Pick'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Coefficients } from '@/domain/distribution'
@@ -30,6 +30,8 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, specs,
   children?: ReactNode
 }) {
   const { tickers } = useLiveTickers(first)
+  // Hide changes only the address, so nothing is read again: the chart folds away and the dates stay. A date's card brings it back.
+  const hidden = useSearchParams().get('expiry') === 'all'
   // The user's own shape. The order engine will read it from here.
   const [mine, setMine] = useState<Coefficients | null>(null)
 
@@ -96,16 +98,16 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, specs,
     <h1>
       Where will{' '}
       <Pick label="Asset" value={asset} options={assets.map(item => ({ value: item, text: item, href: `/?asset=${item}` }))} />
-      {expiry && <>{' '}be in{' '}
+      {expiry && !hidden && <>{' '}be in{' '}
         <Pick label="Date" value={expiry.date} options={expiries.map(item => ({ value: item.date, text: until(item.at, now), href: `/?asset=${asset}&expiry=${item.date}` }))} />
-      </>}{expiry ? '?' : ' be?'}
-      {expiry && <Link className="hide-chart" href={`/?asset=${asset}&expiry=all`}>Hide</Link>}
+      </>}{expiry && !hidden ? '?' : ' be?'}
+      {expiry && !hidden && <button type="button" className="hide-chart" onClick={() => window.history.pushState(null, '', `/?asset=${asset}&expiry=all`)}>Hide</button>}
     </h1>
     {problem && <p className="error" role="alert">{problem}</p>}
     {read?.implied && expiry && <section className="market">
       {/* A shape resting mostly on Derive's model, not on orders, is said up front; the rest waits in the details. */}
-      {read.implied.quoted * 2 < read.implied.strikes && <p className="facts"><strong>Thin book: {read.implied.quoted} of {read.implied.strikes} strikes have both a bid and an ask.</strong></p>}
-      <DistributionChart note={`Settles on ${fullDay.format(expiry.at * 1000)}, ${clock.format(expiry.at * 1000).slice(0, 5)} UTC.`} depth={first && `${depth(first).open} open interest, ${depth(first).traded} traded today`} ranges={read.implied.ranges} shares={read.implied.shares} now={read.chain.spot || undefined} band={read.band} mine={mine} onMine={next => setMine(next ?? base)} held={held} base={base} onTraded={() => setTimeout(reload, 3_000)} book={read.chain.quotes} specs={specs} reprice={read.reprice} forward={read.chain.forward} years={read.chain.years}>
+      {!hidden && read.implied.quoted * 2 < read.implied.strikes && <p className="facts"><strong>Thin book: {read.implied.quoted} of {read.implied.strikes} strikes have both a bid and an ask.</strong></p>}
+      <DistributionChart hidden={hidden} note={`Settles on ${fullDay.format(expiry.at * 1000)}, ${clock.format(expiry.at * 1000).slice(0, 5)} UTC.`} depth={first && `${depth(first).open} open interest, ${depth(first).traded} traded today`} ranges={read.implied.ranges} shares={read.implied.shares} now={read.chain.spot || undefined} band={read.band} mine={mine} onMine={next => setMine(next ?? base)} held={held} base={base} onTraded={() => setTimeout(reload, 3_000)} book={read.chain.quotes} specs={specs} reprice={read.reprice} forward={read.chain.forward} years={read.chain.years}>
       {children}
       <details className="method">
         <summary>How it works</summary>
