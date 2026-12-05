@@ -242,6 +242,9 @@ body:has(.cover) main { padding-top: 0; }
   .distribution-legend > span { flex-direction: row-reverse; }
   .distribution-legend > span::before { width: 20px; }
   .distribution-reset { pointer-events: auto; }
+  /* The key to the marks shows while the pointer is on the chart and no curve is being dragged; Reset stays put above it. */
+  .distribution-legend > span:not(.chart-note) { order: 1; opacity: 0; transition: opacity .2s ease; }
+  .chart-frame:hover:not([data-shaping]) .distribution-legend > span { opacity: 1; }
 }
 /* Narrow: the note takes the row above the reading and legend. */
 .chart-note { flex-basis: 100%; }
@@ -250,6 +253,7 @@ body:has(.cover) main { padding-top: 0; }
 .other-dates .cover-date { font-size: 18px; margin-bottom: 12px; }
 /* The chart above already says the price now, and the cards are narrower here. */
 .other-dates .cover-card-head i { display: none; }
+.other-dates .cover-card-head { flex-direction: column; align-items: flex-start; gap: 2px; white-space: nowrap; }
 .cover-card-head i { font-style: normal; }
 .other-dates .cover-card-head b { font-size: 20px; }
 .cover-absent { margin: 18px 0 0; font-size: 13px; color: var(--muted); }

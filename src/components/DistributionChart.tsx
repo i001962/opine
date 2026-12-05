@@ -210,7 +210,7 @@ function Chart({ note, depth, ranges, shares, now, band, mine, onMine, book, spe
   const open = drawn || changing
   return <div className="chart-layout" data-side={onMine ? 'true' : undefined} data-open={open ? 'true' : undefined}>
     <div className="chart-main">
-    <div className="chart-frame">
+    <div className="chart-frame" data-shaping={shaping ? 'true' : undefined}>
       <svg ref={element} className="chart" data-editing={shape ? 'true' : undefined} data-held={held ? 'true' : undefined} viewBox={`0 0 ${width} ${HEIGHT}`} role="img" aria-label="Probability distribution of the price at expiry" tabIndex={0} aria-describedby={descriptionId}
         onPointerDown={event => {
           if (event.pointerType === 'touch') {
