@@ -37,6 +37,17 @@ Canvas.
   hold registers. Reset returns the dot to the market curve's peak. The
   trade panel is prepared when the hand lets go, not during the drag,
   and the market is held as it was when the gesture began.
+- **Drag performance**: while a drag is in flight the shape lives in
+  the chart's own state, not the view model — a gesture event redraws
+  only the chart, and the trade is prepared exactly once on release.
+  The 10s requote timer is paused while shaping. The paper is rendered
+  once per size into an image, so it cannot be invalidated by a drag;
+  the pulse ring is its own tiny overlay view, so it never redraws the
+  chart. The legend is a flow layout: each item keeps its swatch with
+  its text, every label is the one muted colour, and the row wraps as
+  whole units. The amount field is ink, stated outright — it carries
+  no colour of its own, so in Dark Mode it took the ambient white and
+  vanished on the paper.
 - **Design** (`OpineTheme`): the web's Seurat palette and type —
   gaslit orange over dusk ultramarine, pointillist paper (a warm wash
   over three offset dot fields), Iowan Old Style serif with a system

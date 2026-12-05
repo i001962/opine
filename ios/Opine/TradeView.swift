@@ -99,12 +99,18 @@ public struct TradeView: View {
             HStack(spacing: 1) {
                 Text("$")
                     .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(OpineTheme.ink)
                 TextField("100", text: Binding(
                     get: { amount },
                     set: { onAmount($0) }
                 ))
                 .keyboardType(.decimalPad)
                 .font(.system(size: 18, weight: .semibold))
+                // Ink, stated outright: the field carries no colour of
+                // its own, so it took the ambient one — white in Dark
+                // Mode — and vanished on the paper. Same row in Take
+                // and in Rest.
+                .foregroundStyle(OpineTheme.ink)
                 .textFieldStyle(.plain)
                 .frame(width: CGFloat(max(2, amount.count)) * 11 + 6)
                 .multilineTextAlignment(.leading)

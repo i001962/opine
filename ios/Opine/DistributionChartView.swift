@@ -71,13 +71,18 @@ public struct DistributionChartView: View {
     @State private var armed = false
     @State private var holdTask: Task<Void, Never>?
     @State private var pinchFrom: Coefficients?
+    /// The curve in flight: while a drag is running, the shape lives
+    /// here, in the chart's own state — not in the view model. A drag
+    /// event then redraws only this chart; the paper, the facts, the
+    /// trade panel and the P&L never hear about it. On release the
+    /// shape is committed to the view model exactly once, and the
+    /// trade is prepared then.
+    @State private var dragMine: Coefficients?
+    /// The curve the chart draws: the one in flight, else the committed one.
+    private var activeMine: Coefficients? { dragMine ?? mine }
     /// The price the handle sits at. Nil means the market curve's peak;
     /// reset returns the dot there.
     @State private var handlePrice: Double?
-    /// The pulse ring's phase, 0 to 1, driven by a repeating animation
-    /// while no shape is drawn.
-    @State private var pulse: Double = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(ranges: [RangeBin], shares: [Double], band: ([Double], [Double])? = nil,
                 now: Double? = nil, probe: Binding<Double?>,
@@ -99,7 +104,7 @@ public struct DistributionChartView: View {
     /// sharpener from Ranges.swift wherever this view calls it.
     private var tallestDensity: Double {
         var tallest = plot.marketPeak
-        if let mine {
+        if let mine = activeMine {
             let line = densityLine(priceCurve(mine), low: plot.low, high: plot.high)
             tallest = max(tallest, line.map(\.density).max() ?? 0)
         }
@@ -144,7 +149,7 @@ public struct DistributionChartView: View {
 
     /// Where the handle dot sits: the grabbed price on the active curve.
     private func handleCenter(width: CGFloat, height: CGFloat) -> CGPoint? {
-        guard let shape = mine ?? marketFit else { return nil }
+        guard let shape = activeMine ?? marketFit else { return nil }
         let price = handlePrice ?? marketPeakPrice
         let curve = priceCurve(shape)
         return point(price: price, density: densityOf(curve, at: price), width: width, height: height)
@@ -160,6 +165,25 @@ public struct DistributionChartView: View {
                     Rectangle()
                         .stroke(armed ? OpineTheme.blue : Color.clear, lineWidth: 2)
                 )
+                // The pre-shape pulse: its own tiny overlay view, so the
+                // ring's animation never redraws the chart Canvas.
+                .overlay {
+                    if activeMine == nil,
+                       let center = handleCenter(width: geometry.size.width, height: Self.chartHeight) {
+                        ZStack {
+                            PulseRingView()
+                                .frame(width: 56, height: 56)
+                                .position(x: center.x, y: center.y)
+                            Text("Drag the dot")
+                                .font(.caption)
+                                .foregroundStyle(OpineTheme.muted)
+                                .position(
+                                    x: min(max(center.x, 8 + 44), geometry.size.width - 8 - 44),
+                                    y: center.y + (center.y < 64 ? 26 : -24))
+                        }
+                        .frame(width: geometry.size.width, height: Self.chartHeight)
+                    }
+                }
                 .simultaneousGesture(dragGesture(width: geometry.size.width))
                 .simultaneousGesture(pinchGesture)
                 .sensoryFeedback(.impact(weight: .light), trigger: armed)
@@ -175,12 +199,6 @@ public struct DistributionChartView: View {
                 .frame(maxWidth: .infinity, alignment: .center)
             legend
         }
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: false)) {
-                pulse = 1
-            }
-        }
         .onChange(of: mine) { _, newValue in
             // Reset returns the dot to the market curve's peak.
             if newValue == nil { handlePrice = nil }
@@ -189,39 +207,26 @@ public struct DistributionChartView: View {
 
     /// The legend, as the web's `.distribution-legend`: the market's
     /// dots, the tail's dashed outline, the band's ink chip, the blue
-    /// line for "You", and Reset as a dotted-underline word at the
-    /// far end. Sharpen and Flatten sit beside it, just as quiet.
+    /// line for "You", and Reset as a dotted-underline word. Every
+    /// label is one colour — muted — and the swatches keep theirs.
+    /// The labels are short ("Tail", "Bid–ask") and the row is a flow:
+    /// each item keeps its swatch with its text and wraps as a whole
+    /// unit, so no label ever breaks mid-word on a narrow phone.
     private var legend: some View {
-        HStack(spacing: 18) {
-            HStack(spacing: 6) {
-                MarketSwatch()
-                Text("Market")
-            }
+        FlowLayout(spacing: 18, lineSpacing: 6) {
+            legendItem(swatch: { MarketSwatch() }, text: "Market")
             if plot.bars.contains(where: \.tail) {
-                HStack(spacing: 6) {
-                    TailSwatch()
-                    Text("Past the last strike")
-                }
+                legendItem(swatch: { TailSwatch() }, text: "Tail")
             }
             if band != nil {
-                HStack(spacing: 6) {
-                    BandSwatch()
-                    Text("Bid to ask")
-                }
+                legendItem(swatch: { BandSwatch() }, text: "Bid–ask")
             }
             if after != nil {
-                HStack(spacing: 6) {
-                    CurveSwatch(dashed: true)
-                    Text("Market with your orders")
-                }
+                legendItem(swatch: { CurveSwatch(dashed: true) }, text: "Market with your orders")
             }
             if mine != nil {
-                HStack(spacing: 6) {
-                    CurveSwatch()
-                    Text("You")
-                }
+                legendItem(swatch: { CurveSwatch() }, text: "You")
             }
-            Spacer()
             if mine != nil {
                 Button("Sharpen") { if let mine { sharpenShape(from: mine, times: 1.25) } }
                     .dottedLink
@@ -235,6 +240,16 @@ public struct DistributionChartView: View {
         .foregroundStyle(OpineTheme.muted)
     }
 
+    /// One legend item: its swatch stays with its text, and the pair
+    /// never breaks mid-word — the flow layout wraps whole items.
+    private func legendItem<Swatch: View>(@ViewBuilder swatch: () -> Swatch, text: String) -> some View {
+        HStack(spacing: 6) {
+            swatch()
+            Text(text)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
     private var accessibilitySummary: String {
         ranges.enumerated().map { index, range in
             "\(range.label): \(Int((shares[index] * 100).rounded()))%"
@@ -246,7 +261,7 @@ public struct DistributionChartView: View {
         let at = probe ?? middlePrice(ranges, shares, curve, plot.low, plot.high)
         let sides = chanceEitherSide(ranges, shares, curve, at)
         var text = "\(tryPrice(at)): \(sides.below) below, \(sides.above) above"
-        if let mine, let market = marketFit.map(priceCurve) {
+        if let mine = activeMine, let market = marketFit.map(priceCurve) {
             let mineAbove = movedShareAtOrAbove(ranges, shares, market, priceCurve(mine), at)
             text += ". You say \(formatChance(mineAbove)) above"
         }
@@ -279,7 +294,7 @@ public struct DistributionChartView: View {
                     // The handle: a visible dot on the curve. Grabbing
                     // it shapes at once — no hold, because the dot
                     // itself is the affordance.
-                    if let shape = mine ?? marketFit,
+                    if let shape = activeMine ?? marketFit,
                        let center = handleCenter(width: width, height: Self.chartHeight),
                        hypot(value.location.x - center.x, value.location.y - center.y) <= Self.handleHit {
                         let curve = priceCurve(shape)
@@ -295,7 +310,7 @@ public struct DistributionChartView: View {
                         onShapingChanged(true)
                         return
                     }
-                    guard let shape = mine ?? marketFit else {
+                    guard let shape = activeMine ?? marketFit else {
                         probe = at
                         return
                     }
@@ -341,6 +356,13 @@ public struct DistributionChartView: View {
                 holdTask?.cancel()
                 holdTask = nil
                 dragStart = nil
+                // The drag is over: commit the shape in flight to the
+                // view model exactly once, so the trade is prepared
+                // now — not once per gesture event.
+                if let committed = dragMine {
+                    dragMine = nil
+                    onMine(committed)
+                }
                 if armed {
                     armed = false
                     onShapingChanged(false)
@@ -387,20 +409,21 @@ public struct DistributionChartView: View {
             // A tail drag never narrows the curve past a third of the
             // market's width.
             if let fit = marketFit, next[1] < Self.narrowest * fit[1] && next[1] < start.from[1] { return }
-            onMine(next)
+            dragMine = next
         }
     }
 
     /// Move the curve, clamped to a third as wide as the market's to
-    /// four times as wide.
+    /// four times as wide. While dragging this only moves the shape in
+    /// flight; the view model hears about it on release.
     private func moveShape(from: Coefficients, times: Double, spread: Double) {
         guard let fit = marketFit, fit.count > 1, fit[1] > 0 else {
-            onMine(reshape(from, times: times, spread: spread))
+            dragMine = reshape(from, times: times, spread: spread)
             return
         }
         let now = from[1] / fit[1]
         let clamped = min(Self.widest / now, max(Self.narrowest / now, spread))
-        onMine(reshape(from, times: times, spread: clamped))
+        dragMine = reshape(from, times: times, spread: clamped)
     }
 
     /// Sharpen or flatten the curve around the same three prices,
@@ -427,7 +450,7 @@ public struct DistributionChartView: View {
     private var pinchGesture: some Gesture {
         MagnificationGesture()
             .onChanged { scale in
-                guard let shape = mine ?? marketFit else { return }
+                guard let shape = activeMine ?? marketFit else { return }
                 if pinchFrom == nil {
                     pinchFrom = shape
                     onShapingChanged(true)
@@ -435,6 +458,10 @@ public struct DistributionChartView: View {
                 moveShape(from: pinchFrom!, times: 1, spread: scale)
             }
             .onEnded { _ in
+                if let committed = dragMine {
+                    dragMine = nil
+                    onMine(committed)
+                }
                 pinchFrom = nil
                 onShapingChanged(false)
             }
@@ -497,8 +524,8 @@ public struct DistributionChartView: View {
             context.stroke(path, with: .color(OpineTheme.cta), lineWidth: 2.2)
         }
 
-        // The user's curve, in blue.
-        if let mine {
+        // The user's curve, in blue — the one in flight while dragging.
+        if let mine = activeMine {
             let line = densityLine(priceCurve(mine), low: plot.low, high: plot.high)
             var path = Path()
             for (index, bucket) in line.enumerated() {
@@ -543,22 +570,10 @@ public struct DistributionChartView: View {
         }
 
         // The handle: a blue dot on the active curve, with a paper rim.
-        // Before any shaping it pulses on the market curve's peak.
-        if (mine ?? marketFit) != nil,
+        // Its pulse ring lives in its own overlay view, so the pulse
+        // never redraws this canvas.
+        if (activeMine ?? marketFit) != nil,
            let center = handleCenter(width: size.width, height: size.height) {
-            if mine == nil {
-                let ringRadius: CGFloat = 11 + 10 * CGFloat(pulse)
-                let ring = Path(ellipseIn: CGRect(
-                    x: center.x - ringRadius, y: center.y - ringRadius,
-                    width: ringRadius * 2, height: ringRadius * 2))
-                context.stroke(ring, with: .color(OpineTheme.blue.opacity(0.45 * (1 - CGFloat(pulse)))),
-                               lineWidth: 2)
-                let label = Text("Drag the dot").font(.caption).foregroundStyle(OpineTheme.muted)
-                let below = center.y < 64
-                context.draw(label, at: CGPoint(
-                    x: min(max(center.x, left + 44), size.width - right - 44),
-                    y: center.y + (below ? 26 : -24)), anchor: .center)
-            }
             let dot = Path(ellipseIn: CGRect(x: center.x - 8, y: center.y - 8, width: 16, height: 16))
             context.fill(dot, with: .color(OpineTheme.blue))
             context.stroke(dot, with: .color(OpineTheme.surface), lineWidth: 2)
@@ -581,12 +596,79 @@ public struct DistributionChartView: View {
     }
 }
 
-/// A quiet word that acts: ink text with a dotted underline, as the
-/// web's Reset. The hover colour has no touch equivalent.
+/// The pre-shape pulse: a ring that grows and fades on the handle. It
+/// is its own tiny view and animates alone — the chart Canvas never
+/// redraws for it. Skipped under Reduce Motion, as before.
+private struct PulseRingView: View {
+    @State private var radius: CGFloat = 11
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Circle()
+            .stroke(OpineTheme.blue.opacity(0.45 * (1 - (radius - 11) / 10)), lineWidth: 2)
+            .frame(width: radius * 2, height: radius * 2)
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: false)) {
+                    radius = 21
+                }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// Lays subviews out left to right, wrapping whole subviews to the next
+/// line. A legend item never breaks mid-word: its swatch stays with its
+/// text, and the row wraps as whole units.
+private struct FlowLayout: Layout {
+    var spacing: CGFloat = 18
+    var lineSpacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0 && x + spacing + size.width > width {
+                y += rowHeight + lineSpacing
+                x = 0
+                rowHeight = 0
+            }
+            if x > 0 { x += spacing }
+            x += size.width
+            rowHeight = max(rowHeight, size.height)
+        }
+        return CGSize(width: width.isFinite ? width : x, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + spacing + size.width > bounds.maxX {
+                x = bounds.minX
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            if x > bounds.minX { x += spacing }
+            subview.place(at: CGPoint(x: x, y: y), proposal: .unspecified)
+            x += size.width
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+}
+
+/// A quiet word that acts: muted text with a dotted underline, as the
+/// web's Reset. One colour with the rest of the legend — the swatches
+/// keep theirs, the text does not vary.
 private extension Button {
     var dottedLink: some View {
         self.font(.caption)
-            .foregroundStyle(OpineTheme.ink)
+            .foregroundStyle(OpineTheme.muted)
             .underline(pattern: .dot)
     }
 }

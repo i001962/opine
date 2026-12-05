@@ -112,48 +112,92 @@ public func drawPnlDots(context: inout GraphicsContext, in rect: CGRect, color: 
 // MARK: - Paper
 
 /// Pointillist paper: a warm gaslight wash over three offset dot fields,
-/// as on the web's `body`. Drawn once per size in a Canvas; the dots are
-/// small and the view does not redraw while scrolling.
+/// as on the web's `body`. The dots are rendered once per size into an
+/// image, and the image is what the screen shows. Redrawing thirteen
+/// thousand dots on every gesture event is what made the drag lag, and
+/// a stored image cannot be invalidated by a drag at all: a parent
+/// re-render only hands the same image back.
 public struct PaperBackground: View {
+    @State private var image: UIImage?
+    @Environment(\.displayScale) private var displayScale
+
     public init() {}
 
     public var body: some View {
-        Canvas { context, size in
-            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(OpineTheme.paper))
-            // The wash: a warm glow from the top centre, fading out.
-            let washRect = CGRect(origin: .zero, size: size)
-            let washRadius = max(size.width, size.height) * 0.75
-            context.fill(
-                Path(washRect),
-                with: .radialGradient(
-                    Gradient(colors: [OpineTheme.wash, OpineTheme.wash.opacity(0)]),
-                    center: CGPoint(x: size.width / 2, y: 0),
-                    startRadius: 0, endRadius: washRadius))
-            // Three dot fields, at the web's spacing, offsets and opacities.
-            drawPaperField(context: &context, size: size, spacing: 7, offset: .zero,
-                           radius: 1.1, color: OpineTheme.dotRust, alpha: 0.15)
-            drawPaperField(context: &context, size: size, spacing: 9, offset: CGPoint(x: 3, y: 4),
-                           radius: 1.1, color: OpineTheme.blue, alpha: 0.09)
-            drawPaperField(context: &context, size: size, spacing: 11, offset: CGPoint(x: 5, y: 1),
-                           radius: 1.0, color: OpineTheme.dotOlive, alpha: 0.11)
+        GeometryReader { geometry in
+            Group {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .ignoresSafeArea()
+                } else {
+                    OpineTheme.paper.ignoresSafeArea()
+                }
+            }
+            .onAppear { render(size: geometry.size) }
+            .onChange(of: geometry.size) { _, newSize in render(size: newSize) }
         }
         .ignoresSafeArea()
     }
 
-    private func drawPaperField(context: inout GraphicsContext, size: CGSize,
-                                spacing: CGFloat, offset: CGPoint,
-                                radius: CGFloat, color: Color, alpha: Double) {
-        var x = offset.x
-        while x < size.width {
-            var y = offset.y
-            while y < size.height {
-                let circle = Path(ellipseIn: CGRect(
-                    x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
-                context.fill(circle, with: .color(color.opacity(alpha)))
-                y += spacing
-            }
-            x += spacing
+    /// Render the paper for this size, unless the stored image already
+    /// is this size. Runs on appear and on rotation — never per drag.
+    private func render(size: CGSize) {
+        guard size.width > 0, size.height > 0 else { return }
+        if let image, image.size == size { return }
+        image = paperImage(size: size, scale: displayScale)
+    }
+}
+
+/// The paper as an image: the gaslight wash and the three dot fields,
+/// drawn once with CoreGraphics at the web's spacing, offsets and
+/// opacities.
+private func paperImage(size: CGSize, scale: CGFloat) -> UIImage {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = max(1, scale)
+    format.opaque = true
+    return UIGraphicsImageRenderer(size: size, format: format).image { rendererContext in
+        let context = rendererContext.cgContext
+        context.setFillColor(UIColor(OpineTheme.paper).cgColor)
+        context.fill(CGRect(origin: .zero, size: size))
+        // The wash: a warm glow from the top centre, fading out.
+        let washRadius = max(size.width, size.height) * 0.75
+        let washColors = [
+            UIColor(OpineTheme.wash).cgColor,
+            UIColor(OpineTheme.wash).withAlphaComponent(0).cgColor,
+        ] as CFArray
+        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                     colors: washColors, locations: [0, 1]) {
+            context.drawRadialGradient(
+                gradient,
+                startCenter: CGPoint(x: size.width / 2, y: 0), startRadius: 0,
+                endCenter: CGPoint(x: size.width / 2, y: 0), endRadius: washRadius,
+                options: [])
         }
+        // Three dot fields, at the web's spacing, offsets and opacities.
+        drawPaperField(context: context, size: size, spacing: 7, offset: .zero,
+                       radius: 1.1, color: OpineTheme.dotRust, alpha: 0.15)
+        drawPaperField(context: context, size: size, spacing: 9, offset: CGPoint(x: 3, y: 4),
+                       radius: 1.1, color: OpineTheme.blue, alpha: 0.09)
+        drawPaperField(context: context, size: size, spacing: 11, offset: CGPoint(x: 5, y: 1),
+                       radius: 1.0, color: OpineTheme.dotOlive, alpha: 0.11)
+    }
+}
+
+/// One dot field: a grid of dots at the given spacing and offset.
+private func drawPaperField(context: CGContext, size: CGSize,
+                            spacing: CGFloat, offset: CGPoint,
+                            radius: CGFloat, color: Color, alpha: Double) {
+    context.setFillColor(UIColor(color).withAlphaComponent(alpha).cgColor)
+    var x = offset.x
+    while x < size.width {
+        var y = offset.y
+        while y < size.height {
+            context.fillEllipse(in: CGRect(x: x - radius, y: y - radius,
+                                           width: radius * 2, height: radius * 2))
+            y += spacing
+        }
+        x += spacing
     }
 }
 

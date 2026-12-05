@@ -196,6 +196,9 @@ public final class MarketViewModel: ObservableObject {
     }
 
     /// Set the user's curve. Nil removes it and clears the trade.
+    /// While a drag is in flight this only stores the curve: the trade
+    /// is prepared once, on release, so nothing expensive runs per
+    /// gesture event.
     public func setMine(_ next: Coefficients?) {
         mine = next
         if next == nil {
@@ -204,7 +207,7 @@ public final class MarketViewModel: ObservableObject {
             prepared = nil
             afterShares = nil
             liveCost = nil
-        } else {
+        } else if !shaping {
             prepareTrade()
             startRequoteTimer()
         }
@@ -231,16 +234,24 @@ public final class MarketViewModel: ObservableObject {
         if mine != nil { prepareTrade() }
     }
 
-    /// The hold starts: freeze the market picture until the hand lets go.
+    /// The hold starts: freeze the market picture until the hand lets go,
+    /// and stop the 10s requote — a tick landing mid-drag would run the
+    /// full preparation on the main thread.
     public func beginShaping() {
         shaping = true
+        requoteTask?.cancel()
+        requoteTask = nil
     }
 
-    /// The hand lets go: the trade is prepared, and the live picture returns.
+    /// The hand lets go: the trade is prepared once from the committed
+    /// shape, the requote timer restarts, and the live picture returns.
     public func endShaping() {
         guard shaping else { return }
         shaping = false
-        if mine != nil { prepareTrade() }
+        if mine != nil {
+            prepareTrade()
+            startRequoteTimer()
+        }
         if let socket { applyLive(tickers: socket.tickers) }
     }
 
