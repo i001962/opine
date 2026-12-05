@@ -342,7 +342,6 @@ function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, b
         .map(range => <span key={range.tierId}>{describe(range)}</span>)}
     </div>
     </div>
-    {children}
     </div>
     {/* The column stays when a live read leaves the market without a curve: a vanished panel explains nothing. */}
     {onMine && <div className="chart-side">
@@ -353,5 +352,7 @@ function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, b
       {shape && open && <Trade changing={changing} snapshot={changing ? Object.fromEntries(holdings!.map(leg => [leg.option.name, leg.amount])) : undefined} onTraded={onTraded} prepared={standing ?? (mine && trade ? trade.prepared : null)} live={live} onRequote={() => setAsked(asked + 1)} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
       tick={specs?.tick ?? .01} x={x} width={width} left={LEFT} right={RIGHT} low={low} high={high} now={now} />}
     </div>}
+    {/* After the side panel in the page's order, so a narrow screen shows the panel before the rest; wide, it sits under the chart. */}
+    <div className="chart-more">{children}</div>
   </div>
 }
