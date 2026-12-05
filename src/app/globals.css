@@ -38,7 +38,7 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
    links (see Pick in Market.tsx). */
 .pick { position: relative; display: inline-block; white-space: nowrap; }
 /* A hair of room after a headline's choice, so the question mark does not crowd the underlined word. */
-:is(h1, h2) .pick { margin-right: .1em; }
+:is(h1, h2) :is(.pick, .ghost-pick) { margin-right: .1em; }
 .pick > button { font: inherit; letter-spacing: inherit; color: inherit; margin: 0; cursor: pointer; border: 0; border-bottom: 2px dotted var(--muted);
   padding: 0; background: none; }
 .pick > button:hover, .pick > button[aria-expanded="true"] { border-bottom-color: var(--accent); }
@@ -239,7 +239,7 @@ body:has(.cover) main { padding-top: 0; }
 .ghost::after { content: ''; position: absolute; inset: 0; transform: translateX(-100%); animation: sheen 1.8s ease-in-out infinite;
   background: linear-gradient(100deg, transparent 30%, #fff7e680 50%, transparent 70%); }
 .ghost-bar, .ghost-word { display: inline-block; background: color-mix(in srgb, var(--line) 55%, transparent); }
-.ghost-word { width: 7.2em; height: .8em; vertical-align: baseline; }
+.ghost-word { width: 7.2em; height: .8em; vertical-align: baseline; margin-right: .1em; }
 .ghost-bell path { fill: color-mix(in srgb, var(--line) 45%, transparent); }
 .ghost-bell line { stroke: var(--line); vector-effect: non-scaling-stroke; }
 .ghost-chart { height: 380px; }
