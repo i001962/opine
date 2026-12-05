@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { cached } from '@/lib/derive'
 import { change, costNow, partOf, decompose, holding, prepare, sharesFromHeld, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type HeldLeg, type Knot } from '@/domain/orders'
 import { byOrderliness, impliedDistribution, normalCdf, sharesWithBids, type OptionQuote } from '@/domain/implied'
 import { CURVE_TOLERANCE, curveFromShares, curveGap, fitShares, LOOSEST_CURVE, lean, middlePrice, movedShareAtOrAbove, peak, tilt, priceCurve, rangeEdges, rangesFromBoundaries, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
@@ -391,5 +392,30 @@ describe('depth', () => {
   it('prices open interest at the asset price and adds up the day\'s trading', () => {
     expect(depth({ a: { I: '2000', stats: { oi: '10', v: '5000' } }, b: { I: '2000', stats: { oi: '5', v: '1000' } }, c: { I: '2000' } }))
       .toEqual({ open: '$30K', traded: '$6K' })
+  })
+})
+
+describe('cached', () => {
+  it('answers a stale read at once, refreshes behind it, and keeps the old value when the refresh fails', async () => {
+    vi.useFakeTimers()
+    try {
+      let reads = 0, fail = false
+      const read = () => cached('test', 1_000, 10_000, async () => { reads++; if (fail) throw new Error('down'); return reads })
+      expect(await read()).toBe(1)
+      expect(await read()).toBe(1)
+      expect(reads).toBe(1)
+      vi.advanceTimersByTime(2_000)
+      expect(await read()).toBe(1)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(reads).toBe(2)
+      expect(await read()).toBe(2)
+      fail = true
+      vi.advanceTimersByTime(2_000)
+      expect(await read()).toBe(2)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await read()).toBe(2)
+      vi.advanceTimersByTime(20_000)
+      await expect(read()).rejects.toThrow('down')
+    } finally { vi.useRealTimers() }
   })
 })
