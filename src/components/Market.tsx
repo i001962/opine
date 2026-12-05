@@ -99,8 +99,8 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, specs,
       {expiry && <>{' '}be in{' '}
         <Pick label="Date" value={expiry.date} options={expiries.map(item => ({ value: item.date, text: until(item.at, now), href: `/?asset=${asset}&expiry=${item.date}` }))} />
       </>}{expiry ? '?' : ' be?'}
+      {expiry && <Link className="hide-chart" href={`/?asset=${asset}&expiry=all`}>Hide</Link>}
     </h1>
-    {expiry && <p className="facts"><Link className="hide-chart" href={`/?asset=${asset}&expiry=all`}>Hide</Link></p>}
     {problem && <p className="error" role="alert">{problem}</p>}
     {read?.implied && expiry && <section className="market">
       {/* A shape resting mostly on Derive's model, not on orders, is said up front; the rest waits in the details. */}
