@@ -1,4 +1,4 @@
-import { cdf, fitMetalog, quantile, validateCoefficients, type Coefficients } from './distribution'
+import { cdf, fitMetalog, pdf, quantile, validateCoefficients, type Coefficients } from './distribution'
 
 /** Range helpers from Metalog's `ranges.ts`, with prices in place of percentage changes. */
 export type RangeBin = {
@@ -48,7 +48,12 @@ export function shareAtOrAbove(ranges: readonly RangeBin[], shares: readonly num
 }
 
 /** A smooth distribution over positive prices. */
-export type PriceCurve = { cdf: (price: number) => number; quantile: (p: number) => number }
+export type PriceCurve = {
+  cdf: (price: number) => number
+  quantile: (p: number) => number
+  /** How likely a price is, per dollar: the metalog density on log price, divided by the price. */
+  density: (price: number) => number
+}
 
 /**
  * How far the curve may sit from the book's cumulative share at any range edge. Within CURVE_TOLERANCE it follows the
@@ -75,6 +80,7 @@ export function priceCurve(fit: Coefficients): PriceCurve {
   return {
     cdf: price => price > 0 ? cdf(fit, Math.log(price)) : 0,
     quantile: probability => Math.exp(quantile(fit, probability)),
+    density: price => price > 0 ? pdf(fit, Math.log(price)) / price : 0,
   }
 }
 

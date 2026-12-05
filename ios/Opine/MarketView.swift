@@ -178,23 +178,6 @@ public final class MarketViewModel: ObservableObject {
 
     // MARK: - The user's curve
 
-    /// The user's shape read as shares per range: the market's own
-    /// answers, read at the price the user's curve maps to on the market
-    /// curve. Nil when the market curve cannot be fitted — then the
-    /// comparison is withheld.
-    public var ownShares: [Double]? {
-        guard let mine, let market = marketFit.map(priceCurve),
-              let implied else { return nil }
-        let user = priceCurve(mine)
-        func above(_ price: Double?, _ open: Double) -> Double {
-            guard let price else { return open }
-            return movedShareAtOrAbove(implied.ranges, implied.shares, market, user, price)
-        }
-        return implied.ranges.map { range in
-            above(range.lower, 1) - above(range.upper, 0)
-        }
-    }
-
     /// Set the user's curve. Nil removes it and clears the trade.
     /// While a drag is in flight this only stores the curve: the trade
     /// is prepared once, on release, so nothing expensive runs per
@@ -273,14 +256,14 @@ public final class MarketViewModel: ObservableObject {
     private func prepareTrade() {
         guard let mine, let market = marketFit.map(priceCurve),
               let implied, let chain, let specs,
-              chain.spot > 0, let ownShares else {
+              chain.spot > 0 else {
             prepared = nil
             afterShares = nil
             liveCost = nil
             return
         }
         let user = priceCurve(mine)
-        let knots = targetAtStrikes(implied.ranges, implied.shares, ownShares)
+        let knots = targetAtStrikes(implied.ranges, market, user)
         let amountValue = Double(amount) ?? 0
         let sized = mode == .take ? amountValue / (1 + slippage) : amountValue
         let result = prepare(

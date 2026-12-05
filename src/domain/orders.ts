@@ -63,20 +63,23 @@ export function costNow(legs: readonly Leg[], book: readonly BookOption[], specs
 
 export type Refusal = { refused: 'small' | 'unpriced' | 'agrees' | 'needs-selling' }
 
-// ponytail: a range the market prices at nothing still costs something; a tenth of a point stands in for it.
-const FLOOR = 0.001
-
 /**
- * The payoff the user's shape asks for, up to scale: at each strike, how much more chance the user gives the ranges
- * beside it than the market does, with the least favoured strike at zero. Paying in proportion to the disagreement
- * spreads the stake along the whole shape; putting it all on the single best range would maximise the expected payout
- * and ignore the rest of what was drawn.
+ * The payoff the user's shape asks for, up to scale: at each strike, how much more likely the user's curve says that
+ * price is than the market's curve does — the ratio of the two fitted densities — with the least favoured strike at
+ * zero. Both curves are smooth by construction, so the payoff is smooth too. The raw per-range shares are not: they
+ * are lumpy (Breeden-Litzenberger on wide spreads), and averaging them put a zigzag into the payoff that decompose
+ * turned into alternating buy/sell orders at adjacent strikes, whose profit line whipsawed between marks. Paying in
+ * proportion to the disagreement spreads the stake along the whole shape; putting it all on the single best range
+ * would maximise the expected payout and ignore the rest of what was drawn.
  */
-export function targetAtStrikes(ranges: readonly RangeBin[], market: readonly number[], mine: readonly number[]): Knot[] {
-  const ratio = market.map((share, index) => Math.max(0, mine[index] ?? 0) / Math.max(share, FLOOR))
-  const values = rangeEdges(ranges).map((_, index) => (ratio[index] + ratio[index + 1]) / 2)
+export function targetAtStrikes(ranges: readonly RangeBin[], market: PriceCurve, mine: PriceCurve): Knot[] {
+  const edges = rangeEdges(ranges)
+  const values = edges.map(strike => {
+    const at = market.density(strike)
+    return at > 0 ? mine.density(strike) / at : 0
+  })
   const least = Math.min(...values)
-  return rangeEdges(ranges).map((strike, index) => ({ strike, value: values[index] - least }))
+  return edges.map((strike, index) => ({ strike, value: values[index] - least }))
 }
 
 /** The largest payoff below the target that never bends downward: the part of it that needs no option sold. */

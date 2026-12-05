@@ -327,7 +327,7 @@ describe('prepared orders', () => {
     expect(view.reduce((sum, share) => sum + share, 0)).toBeCloseTo(1, 9)
     expect(view.every(share => share > 0)).toBe(true)
     // The view favours the strike the position pays most at.
-    const again = targetAtStrikes(ranges, market, view), best = (knots: readonly Knot[]) => knots.reduce((top, knot) => knot.value > top.value ? knot : top).strike
+    const again = targetAtStrikes(ranges, curveFromShares(ranges, market)!, curveFromShares(ranges, view)!), best = (knots: readonly Knot[]) => knots.reduce((top, knot) => knot.value > top.value ? knot : top).strike
     expect(best(again)).toBe(best(bump))
   })
 

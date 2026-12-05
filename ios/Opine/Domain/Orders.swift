@@ -164,11 +164,9 @@ public func intrinsic(_ type: OptionType, _ strike: Double, _ price: Double) -> 
     max(0, type == .call ? price - strike : strike - price)
 }
 
-/// The target payoff at each strike, from the two distributions. A
-/// range where the user says more than the market is paid out in full,
-/// a range where the user says less is paid out in none, and the
-/// least-favoured strike is set to zero, so the stake is spread along
-/// the disagreement — not all of it on one range.
+/// The target payoff at each strike, from the two fitted curves: how much more likely the user's curve says that
+/// price is than the market's does. The least-favoured strike is set to zero, so the stake is spread along the
+/// disagreement — not all of it on one range.
 public struct Knot: Sendable {
     public let strike: Double
     public let value: Double
@@ -177,13 +175,19 @@ public struct Knot: Sendable {
     }
 }
 
-public func targetAtStrikes(_ ranges: [RangeBin], _ market: [Double], _ mine: [Double]) -> [Knot] {
-    let floor = 0.001
-    let ratio = market.enumerated().map { index, share in
-        max(0, index < mine.count ? mine[index] : 0) / max(share, floor)
-    }
+/// The payoff the user's shape asks for, up to scale: at each strike, how much more likely the user's curve says
+/// that price is than the market's curve does — the ratio of the two fitted densities — with the least favoured
+/// strike at zero. Both curves are smooth by construction, so the payoff is smooth too. The raw per-range shares are
+/// not: they are lumpy (Breeden-Litzenberger on wide spreads), and averaging them put a zigzag into the payoff that
+/// decompose turned into alternating buy/sell orders at adjacent strikes, whose profit line whipsawed between marks.
+/// Paying in proportion to the disagreement spreads the stake along the whole shape; putting it all on the single best
+/// range would maximise the expected payout and ignore the rest of what was drawn.
+public func targetAtStrikes(_ ranges: [RangeBin], _ market: PriceCurve, _ mine: PriceCurve) -> [Knot] {
     let edges = rangeEdges(ranges)
-    let values = edges.enumerated().map { index, _ in (ratio[index] + ratio[index + 1]) / 2 }
+    let values = edges.map { strike in
+        let at = market.density(strike)
+        return at > 0 ? mine.density(strike) / at : 0
+    }
     let least = values.min() ?? 0
     return edges.enumerated().map { index, strike in
         Knot(strike: strike, value: values[index] - least)

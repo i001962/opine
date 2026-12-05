@@ -140,7 +140,7 @@ function Chart({ ranges, shares, now, band, mine, onMine, book, specs, reprice, 
     else {
       const user = priceCurve(mine)
       // A Take is sized a little under the amount, so the book can move against it before the press and still fit.
-      const knots = targetAtStrikes(ranges, shares, own.shares)
+      const knots = targetAtStrikes(ranges, market, user)
       const prepared = changing ? change({ knots, book, specs, spot: now, amount: Number(amount), held: holdings! })
         : prepare({ knots, book, specs, spot: now, amount: Number(amount) / (mode === 'take' ? 1 + SLIPPAGE : 1), mode, limit: option => restLimit(option, user, market, specs.tick) })
       // Resting buys become the best bids, which is how they move the shape everyone sees. If any bid's vol cannot be

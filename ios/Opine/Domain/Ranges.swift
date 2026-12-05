@@ -79,8 +79,11 @@ public func shareAtOrAbove(_ ranges: [RangeBin], _ shares: [Double], _ edge: Dou
 public struct PriceCurve {
     public let cdf: @Sendable (Double) -> Double
     public let quantile: @Sendable (Double) -> Double
-    public init(cdf: @escaping @Sendable (Double) -> Double, quantile: @escaping @Sendable (Double) -> Double) {
-        self.cdf = cdf; self.quantile = quantile
+    /// How likely a price is, per dollar: the metalog density on log price, divided by the price.
+    public let density: @Sendable (Double) -> Double
+    public init(cdf: @escaping @Sendable (Double) -> Double, quantile: @escaping @Sendable (Double) -> Double,
+                density: @escaping @Sendable (Double) -> Double) {
+        self.cdf = cdf; self.quantile = quantile; self.density = density
     }
 }
 
@@ -100,7 +103,8 @@ public func curveFromShares(_ ranges: [RangeBin], _ shares: [Double]) -> PriceCu
 public func priceCurve(_ fit: Coefficients) -> PriceCurve {
     PriceCurve(
         cdf: { price in price > 0 ? (try? metalogCDF(fit, log(price))) ?? 0 : 0 },
-        quantile: { probability in exp((try? metalogQuantile(fit, probability)) ?? 0) }
+        quantile: { probability in exp((try? metalogQuantile(fit, probability)) ?? 0) },
+        density: { price in price > 0 ? ((try? metalogPDF(fit, log(price))) ?? 0) / price : 0 }
     )
 }
 
