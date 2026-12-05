@@ -237,6 +237,9 @@ body:has(.cover) main { padding-top: 0; }
 @media (min-width: 700px) {
   .distribution-legend { position: absolute; top: 0; right: 0; flex-direction: column; align-items: flex-end; gap: 4px; margin: 0; pointer-events: none; }
   .distribution-legend .chart-read { margin: 0 0 4px; }
+  /* Swatches line up down the right edge, their words to the left. */
+  .distribution-legend > span { flex-direction: row-reverse; }
+  .distribution-legend > span::before { width: 20px; }
   .distribution-reset { pointer-events: auto; }
 }
 .chart-read { margin-right: auto; color: var(--ink); font-weight: 650; font-size: 13px; font-variant-numeric: tabular-nums; }
