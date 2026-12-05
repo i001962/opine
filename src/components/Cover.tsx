@@ -69,7 +69,7 @@ export async function Dates({ asset, expiries, current }: { asset: string; expir
   }))).flat()
   if (!cards.length) return null
   return <section className="other-dates">
-    <h2 className="cover-date">All dates</h2>
+    <h2 className="cover-date">Where will {asset} be on other dates?</h2>
     <CoverCards cards={cards.map(({ expiry, tickers }) => ({ id: expiry.date, title: fullDay.format(expiry.at * 1000), href: `/?asset=${asset}&expiry=${expiry.date}`, prefix: `${asset}-${expiry.date}-`, at: expiry.at, tickers, current: expiry.date === current }))} />
   </section>
 }

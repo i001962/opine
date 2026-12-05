@@ -170,6 +170,7 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .trade-line { fill: none; stroke: var(--blue); stroke-width: 2.4; stroke-linejoin: round; }
 .trade-part { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 5; }
 .trade-orders .hint { margin: 2px 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trade-orders .trade-sum { margin: 10px 0 0; white-space: normal; }
 .trade-orders .hint b { color: var(--ink); font-weight: 650; }
 .trade-orders tbody tr { cursor: default; outline: none; }
 .trade-orders tbody tr:is(:hover, [aria-current]) { background: color-mix(in srgb, var(--accent) 10%, transparent); }

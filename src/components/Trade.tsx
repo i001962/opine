@@ -88,7 +88,11 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
       const y = (value: number) => Math.round((top + (ceiling - Math.min(ceiling, value)) / (ceiling - floor) * (bottom - top)) * 100) / 100
       // One order's bend: its line with what it costs or pays up front left out, so it sits on zero where the option is worth nothing.
       const whole = part && partOf(part), side = part && (part.option.type === 'C' ? 'above' : 'below')
-      const own = whole && ((price: number) => whole(price) - whole(part.option.strike))
+      const bend = whole && ((price: number) => whole(price) - whole(part.option.strike))
+      // Drawn smaller when it would leave the drawing: the sentence gives its size, the line its place and direction.
+      const far = bend ? bend(part.option.type === 'C' ? high : low) : 0
+      const fit = Math.min(1, (far > 0 ? ceiling : -floor) * .9 / Math.abs(far || 1))
+      const own = bend && ((price: number) => bend(price) * fit)
       const partLine = own && [low, part.option.strike, high].filter(price => price >= low && price <= high)
         .map(price => `${x(price)},${top + (ceiling - own(price)) / (ceiling - floor) * (bottom - top)}`).join(' ')
       const line = prices.map((price, index) => `${x(price)},${y(values[index])}`).join(' ')
@@ -142,7 +146,7 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
         {ready.legs.length === 0 ? <div className="trade-row trade-idle"><button type="button" disabled>Change now</button></div> : <>
         <details className="trade-orders">
           <summary>{ready.legs.length} order{ready.legs.length === 1 ? '' : 's'}, {dollars(ready.fees)} in fees</summary>
-          <p className="hint">{!part ? 'The orders add up to the line above. Point at one to see its part.' : part.side === 'buy'
+          <p className="hint">{!part ? 'Point at an order to see its part.' : part.side === 'buy'
             ? <>Makes <b>{dollars(part.amount)}</b> per $1 {side} {formatPrice(part.option.strike)}. Costs {dollars(part.amount * part.price)}.</>
             : <>Loses <b>{dollars(part.amount)}</b> per $1 {side} {formatPrice(part.option.strike)}. Pays you {dollars(part.amount * part.price)} now.</>}</p>
           <table>
@@ -156,6 +160,7 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
               <td>${leg.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: Math.max(2, Math.ceil(-Math.log10(tick))) })}</td>
             </tr>)}</tbody>
           </table>
+          <p className="hint trade-sum">Each buy lifts the profit line on one side of its price, each sell lowers it. Together they make the line above.</p>
         </details>
         {mode === 'rest' ? <div className="trade-row">
           {TRADING ? <Execute key={mode} label={`Post ${ready.legs.length} resting order${ready.legs.length === 1 ? '' : 's'}`} asset={asset} mode="rest" legs={sendingLegs} needs={ready.maxLoss} ceiling={ready.maxLoss} tick={tick} /> : <>
