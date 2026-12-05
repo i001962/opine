@@ -1,4 +1,4 @@
-import { Suspense } from 'react'
+import { Suspense, type ReactNode } from 'react'
 import { AssetDates, Cover, Dates } from '@/components/Cover'
 import { CoverGhost, MarketGhost } from '@/components/Ghosts'
 import { Market } from '@/components/Market'
@@ -35,19 +35,24 @@ async function load(wanted: { asset?: string; expiry?: string }) {
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ asset?: string; expiry?: string }> }) {
   const wanted = await searchParams
-  // Without an asset this is the cover. Its title shows at once; the odds follow when Derive has been read.
-  if (!wanted.asset) return <div className="cover">
+  const { asset, expiry } = wanted
+  // One boundary, with no key, for every view: the first load shows the view's outline, and a move from one view to
+  // another keeps what is on screen until the next has been read, with no outline in between.
+  return <Suspense fallback={!asset ? <Shell><CoverGhost /></Shell> : expiry === 'all' ? <CoverGhost asset={asset} /> : <MarketGhost asset={asset} expiry={expiry} />}>
+    {!asset ? <Shell><Cover wanted={expiry} /></Shell> : expiry === 'all' ? <AssetDates wanted={asset} /> : <MarketPage wanted={wanted} />}
+  </Suspense>
+}
+
+/** The cover: its title, then every asset's odds for one date. */
+function Shell({ children }: { children: ReactNode }) {
+  return <div className="cover">
     <div className="cover-title">
       <span className="cover-pine" aria-hidden="true">🌲</span>
       <h1>Opine</h1>
       <p className="cover-tagline">What do we think?</p>
     </div>
-    <Suspense key={wanted.expiry} fallback={<CoverGhost />}><Cover wanted={wanted.expiry} /></Suspense>
+    {children}
   </div>
-  // An asset with its chart hidden is just its gallery of dates.
-  if (wanted.expiry === 'all') return <Suspense key={wanted.asset} fallback={<CoverGhost asset={wanted.asset} />}><AssetDates wanted={wanted.asset} /></Suspense>
-  // The asset page shows in outline the moment its link is pressed, and fills in when Derive has been read.
-  return <Suspense key={`${wanted.asset}-${wanted.expiry}`} fallback={<MarketGhost asset={wanted.asset} expiry={wanted.expiry} />}><MarketPage wanted={wanted} /></Suspense>
 }
 
 async function MarketPage({ wanted }: { wanted: { asset?: string; expiry?: string } }) {

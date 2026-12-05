@@ -236,6 +236,10 @@ body:has(.cover) main { padding-top: 0; }
 @media (min-width: 960px) { .cover-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; } }
 .cover-card { display: block; height: 100%; padding: 14px 16px 8px; border: 1px solid var(--line); background: color-mix(in srgb, var(--sunk) 45%, transparent); color: inherit; text-decoration: none; }
 .cover-card:hover { border-color: var(--ink); }
+.cover-card { position: relative; }
+/* The card that was pressed, while its page is read: a quiet line running along its top. */
+.cover-opening { position: absolute; left: -1px; right: -1px; top: -1px; height: 2px; background: linear-gradient(90deg, transparent, var(--accent), transparent) 0 0 / 50% 100% no-repeat; animation: opening 1s linear infinite; }
+@keyframes opening { from { background-position: -100% 0; } to { background-position: 200% 0; } }
 .cover-card[aria-current] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .cover-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .cover-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -289,7 +293,7 @@ body:has(.cover) main { padding-top: 0; }
 .cover-grid > li, .cover-date, .cover-absent, .market, main > h1 { animation: arrive .45s ease both; }
 /* An arriving block is its own layer, so the headline's menus are lifted over the blocks that follow it. */
 .cover-date, main > h1 { position: relative; z-index: 2; }
-@media (prefers-reduced-motion: reduce) { .ghost::after { animation: none; } .chart-layout[data-side] { transition: none; } .chart-layout[data-side] .trade { animation: none; } .cover-grid > li, .cover-date, .cover-absent, .market, main > h1 { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .ghost::after { animation: none; } .cover-opening { animation: none; background-size: 100% 100%; } .chart-layout[data-side] { transition: none; } .chart-layout[data-side] .trade { animation: none; } .cover-grid > li, .cover-date, .cover-absent, .market, main > h1 { animation: none; } }
 
 /* Your positions: each trade a ruled ledger in the order list's style, with its totals and Close in the heading row. */
 .site-link { font-size: 14px; color: var(--ink); text-underline-offset: 3px; }
