@@ -30,10 +30,10 @@ public struct MiniChartView: View {
                 }
                 for bar in plot.bars {
                     let rect = CGRect(x: x(bar.from), y: y(bar.density), width: max(0, x(bar.to) - x(bar.from)), height: max(0, axisY - y(bar.density)))
-                    context.saveGState()
-                    context.clip(to: Path(rect))
-                    drawDotPattern(context: &context, in: rect, alpha: bar.tail ? 0.45 : 1)
-                    context.restoreGState()
+                    context.drawLayer { layer in
+                        layer.clip(to: Path(rect))
+                        drawDotPattern(context: &layer, in: rect, alpha: bar.tail ? 0.45 : 1)
+                    }
                     if bar.tail {
                         context.stroke(Path(rect), with: .color(OpineTheme.tailStroke),
                                        style: StrokeStyle(lineWidth: 1, dash: [3, 2]))

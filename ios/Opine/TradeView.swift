@@ -289,18 +289,18 @@ public struct TradeView: View {
             }
             area.addLine(to: CGPoint(x: x(high), y: y(0)))
             area.closeSubpath()
-            context.saveGState()
-            context.clip(to: area)
-            context.clip(to: Path(CGRect(x: 0, y: 0, width: size.width, height: y(0))))
-            drawPnlDots(context: &context, in: CGRect(origin: .zero, size: size),
-                        color: OpineTheme.win, alpha: 0.55)
-            context.restoreGState()
-            context.saveGState()
-            context.clip(to: area)
-            context.clip(to: Path(CGRect(x: 0, y: y(0), width: size.width, height: size.height - y(0))))
-            drawPnlDots(context: &context, in: CGRect(origin: .zero, size: size),
-                        color: OpineTheme.lose, alpha: 0.5)
-            context.restoreGState()
+            context.drawLayer { layer in
+                layer.clip(to: area)
+                layer.clip(to: Path(CGRect(x: 0, y: 0, width: size.width, height: y(0))))
+                drawPnlDots(context: &layer, in: CGRect(origin: .zero, size: size),
+                            color: OpineTheme.win, alpha: 0.55)
+            }
+            context.drawLayer { layer in
+                layer.clip(to: area)
+                layer.clip(to: Path(CGRect(x: 0, y: y(0), width: size.width, height: size.height - y(0))))
+                drawPnlDots(context: &layer, in: CGRect(origin: .zero, size: size),
+                            color: OpineTheme.lose, alpha: 0.5)
+            }
         }
 
         // Zero line.
