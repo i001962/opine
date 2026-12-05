@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { byOrderliness, impliedDistribution } from '@/domain/implied'
 import { fitShares } from '@/domain/ranges'
 import { listAssets, readAsset, readTickers } from '@/lib/derive'
-import { fullDay, parseChain, type Expiry } from '@/lib/derive-wire'
+import { parseChain, serverNow, until, type Expiry } from '@/lib/derive-wire'
 import { CoverCards } from './CoverCards'
 import { Pick } from './Pick'
 
@@ -45,9 +45,10 @@ async function load(wanted?: string) {
 export async function Cover({ wanted }: { wanted?: string }) {
   const { choices, expiry, cards, absent, error } = await load(wanted)
   if (!expiry) return <p className="error" role="alert">{error}</p>
+  const now = serverNow()
   return <>
-    <h2 className="cover-date">Where will prices be on{' '}
-      <Pick key={expiry.date} label="Date" value={expiry.date} options={choices.map(item => ({ value: item.date, text: fullDay.format(item.at * 1000), href: `/?expiry=${item.date}` }))} />?
+    <h2 className="cover-date">Where will prices be in{' '}
+      <Pick key={expiry.date} label="Date" value={expiry.date} options={choices.map(item => ({ value: item.date, text: until(item.at, now), href: `/?expiry=${item.date}` }))} />?
     </h2>
     <CoverCards cards={cards.map(({ asset, tickers }) => ({ id: asset, title: asset, href: `/?asset=${asset}&expiry=${expiry.date}`, prefix: `${asset}-`, at: expiry.at, tickers }))} />
     {cards.length === 0 && <p className="error" role="alert">No market can be drawn that day.</p>}
@@ -68,8 +69,9 @@ export async function Dates({ asset, expiries, current }: { asset: string; expir
     }
   }))).flat()
   if (!cards.length) return null
+  const now = serverNow()
   return <section className="other-dates">
     <h2 className="cover-date">How about on other dates?</h2>
-    <CoverCards cards={cards.map(({ expiry, tickers }) => ({ id: expiry.date, title: fullDay.format(expiry.at * 1000), href: `/?asset=${asset}&expiry=${expiry.date}`, prefix: `${asset}-${expiry.date}-`, at: expiry.at, tickers, current: expiry.date === current }))} />
+    <CoverCards cards={cards.map(({ expiry, tickers }) => ({ id: expiry.date, title: `In ${until(expiry.at, now)}`, href: `/?asset=${asset}&expiry=${expiry.date}`, prefix: `${asset}-${expiry.date}-`, at: expiry.at, tickers, current: expiry.date === current }))} />
   </section>
 }

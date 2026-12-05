@@ -14,6 +14,13 @@ const YEAR_MS = 365 * 24 * 60 * 60 * 1000
 /** `date` is Derive's YYYYMMDD expiry code; `at` is the settlement time in unix seconds. */
 export type Expiry = { date: string; at: number }
 /** A settlement date as the site writes it, in UTC. */
+/** How long until a moment, as the headline says it: "13 days", or hours inside the last day. */
+export function until(at: number, nowMs: number): string {
+  const hours = Math.max(1, Math.round((at * 1000 - nowMs) / 3_600_000)), days = Math.round(hours / 24)
+  return hours < 24 ? `${hours} hour${hours === 1 ? '' : 's'}` : `${days} day${days === 1 ? '' : 's'}`
+}
+/** The server's clock, read once per render of a server component, which renders once. */
+export const serverNow = () => Date.now()
 export const fullDay = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
 
 /** The ticker fields this app reads. Derive sends numbers as strings. */

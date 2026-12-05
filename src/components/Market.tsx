@@ -8,14 +8,14 @@ import { sharesFromHeld, type HeldLeg, type Specs } from '@/domain/orders'
 import { fitShares, formatPrice, rangeEdges } from '@/domain/ranges'
 import type { Position } from '@/lib/account'
 import { client, current, restore, watch } from '@/lib/session'
-import { TRADING, fullDay, parseChain, type Expiry, type Tickers } from '@/lib/derive-wire'
+import { TRADING, fullDay, parseChain, until, type Expiry, type Tickers } from '@/lib/derive-wire'
 import { useLiveTickers } from '@/lib/live'
 import { DistributionChart } from './DistributionChart'
 
 const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
 /** The question, its two choices, and the answer: drawn from the server's first read, then kept current by Derive's socket. */
-export function Market({ assets, asset, expiries, expiry, tickers: first, specs, error, children }: {
+export function Market({ assets, asset, expiries, expiry, tickers: first, specs, error, now, children }: {
   assets: string[]
   asset: string
   expiries: Expiry[]
@@ -23,10 +23,12 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, specs,
   tickers?: Tickers
   specs?: Specs
   error?: string
+  /** The server's clock at the read, so the server and the browser print the same "in X days". */
+  now: number
   /** Shown under the chart's notes: the asset's other dates. */
   children?: ReactNode
 }) {
-  const { tickers, live } = useLiveTickers(first)
+  const { tickers } = useLiveTickers(first)
   // The user's own shape. The order engine will read it from here.
   const [mine, setMine] = useState<Coefficients | null>(null)
 
@@ -93,15 +95,14 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, specs,
     <h1>
       Where will{' '}
       <Pick label="Asset" value={asset} options={assets.map(item => ({ value: item, text: item, href: `/?asset=${item}` }))} />
-      {expiry && <>{' '}be on{' '}
-        <Pick label="Date" value={expiry.date} options={expiries.map(item => ({ value: item.date, text: fullDay.format(item.at * 1000), href: `/?asset=${asset}&expiry=${item.date}` }))} />
+      {expiry && <>{' '}be in{' '}
+        <Pick label="Date" value={expiry.date} options={expiries.map(item => ({ value: item.date, text: until(item.at, now), href: `/?asset=${asset}&expiry=${item.date}` }))} />
       </>}{expiry ? '?' : ' be?'}
     </h1>
     {problem && <p className="error" role="alert">{problem}</p>}
     {read?.implied && expiry && <section className="market">
       <p className="facts">
-        {live ? <span className="live">Live</span> : `Read at ${clock.format(read.chain.readAt)} UTC.`}
-        {' '}Settles {fullDay.format(expiry.at * 1000)}, {clock.format(expiry.at * 1000).slice(0, 5)} UTC.
+        Settles on {fullDay.format(expiry.at * 1000)}, {clock.format(expiry.at * 1000).slice(0, 5)} UTC.
         {/* A shape resting mostly on Derive's model, not on orders, is said up front; the rest waits in the details. */}
         {read.implied.quoted * 2 < read.implied.strikes && <strong> Thin book: {read.implied.quoted} of {read.implied.strikes} strikes have both a bid and an ask.</strong>}
       </p>

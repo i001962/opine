@@ -1,4 +1,4 @@
-import { fullDay } from '@/lib/derive-wire'
+import { serverNow, until } from '@/lib/derive-wire'
 
 /** Stand-ins shown while Derive is read: the page's own layout in outline, so what arrives lands where its ghost was. */
 
@@ -9,7 +9,7 @@ const Bell = ({ className }: { className: string }) => <svg className={className
 
 export function CoverGhost() {
   return <div role="status" aria-label="Reading the odds">
-    <h2 className="cover-date" aria-hidden="true">Where will prices be on <span className="ghost ghost-word" />?</h2>
+    <h2 className="cover-date" aria-hidden="true">Where will prices be in <span className="ghost ghost-word" />?</h2>
     <ul className="cover-grid" aria-hidden="true">
       {Array.from({ length: 9 }, (_, index) => <li key={index}>
         <span className="cover-card ghost">
@@ -25,7 +25,7 @@ export function CoverGhost() {
 export function MarketGhost({ asset, expiry }: { asset: string; expiry?: string }) {
   const date = /^(\d{4})(\d\d)(\d\d)$/.exec(expiry ?? '')
   return <>
-    <h1>Where will <span className="ghost-pick">{/^[A-Z0-9]{1,12}$/.test(asset) ? asset : 'it'}</span>{date ? <> be on <span className="ghost-pick">{fullDay.format(Date.UTC(+date[1], +date[2] - 1, +date[3]))}</span>?</> : ' be?'}</h1>
+    <h1>Where will <span className="ghost-pick">{/^[A-Z0-9]{1,12}$/.test(asset) ? asset : 'it'}</span>{date ? <> be in <span className="ghost-pick">{until(Date.UTC(+date[1], +date[2] - 1, +date[3], 8) / 1000, serverNow())}</span>?</> : ' be?'}</h1>
     <div className="market" role="status" aria-label="Reading the odds">
     <p className="facts" aria-hidden="true"><span className="ghost ghost-bar" style={{ width: 240, height: 14 }} /></p>
     <div className="chart-layout" data-side="true" aria-hidden="true">

@@ -3,6 +3,7 @@ import { Cover, Dates } from '@/components/Cover'
 import { CoverGhost, MarketGhost } from '@/components/Ghosts'
 import { Market } from '@/components/Market'
 import { listAssets, readAsset, readTickers } from '@/lib/derive'
+import { serverNow } from '@/lib/derive-wire'
 
 const WEEK = 7 * 24 * 60 * 60
 const message = (error: unknown) => error instanceof Error ? error.message : 'Derive could not be read.'
@@ -50,7 +51,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
 async function MarketPage({ wanted }: { wanted: { asset?: string; expiry?: string } }) {
   const { assets, asset, expiries, expiry, specs, tickers, error } = await load(wanted)
   if (!assets) return <><h1>Where will it be?</h1><p className="error" role="alert">{error}</p></>
-  return <Market key={`${asset}-${expiry?.date}`} assets={assets} asset={asset} expiries={expiries} expiry={expiry} tickers={tickers} specs={specs ?? undefined} error={error}>
+  return <Market key={`${asset}-${expiry?.date}`} assets={assets} asset={asset} expiries={expiries} expiry={expiry} tickers={tickers} specs={specs ?? undefined} error={error} now={serverNow()}>
     {/* The dates arrive on their own, so the chart never waits for them. */}
     <Suspense fallback={null}><Dates asset={asset} expiries={expiries} current={expiry?.date} /></Suspense>
   </Market>
