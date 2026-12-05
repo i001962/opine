@@ -7,11 +7,9 @@ const Bell = ({ className }: { className: string }) => <svg className={className
   <line x1="0" x2="320" y1="126" y2="126" />
 </svg>
 
-/** With an asset, the outline of that asset's dates. */
-export function CoverGhost({ asset }: { asset?: string }) {
+export function CoverGhost() {
   return <div role="status" aria-label="Reading the odds">
-    {asset !== undefined ? <h1 aria-hidden="true">Where will <span className="ghost-pick">{/^[A-Z0-9]{1,12}$/.test(asset) ? asset : 'it'}</span> be?</h1>
-      : <h2 className="cover-date" aria-hidden="true">Where will prices be on <span className="ghost ghost-word" />?</h2>}
+    <h2 className="cover-date" aria-hidden="true">Where will prices be on <span className="ghost ghost-word" />?</h2>
     <ul className="cover-grid" aria-hidden="true">
       {Array.from({ length: 9 }, (_, index) => <li key={index}>
         <span className="cover-card ghost">

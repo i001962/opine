@@ -49,7 +49,7 @@ export async function Cover({ wanted }: { wanted?: string }) {
     <h2 className="cover-date">Where will prices be on{' '}
       <Pick key={expiry.date} label="Date" value={expiry.date} options={choices.map(item => ({ value: item.date, text: fullDay.format(item.at * 1000), href: `/?expiry=${item.date}` }))} />?
     </h2>
-    <CoverCards cards={cards.map(({ asset, tickers }) => ({ id: asset, title: asset, href: `/?asset=${asset}`, prefix: `${asset}-`, at: expiry.at, tickers }))} />
+    <CoverCards cards={cards.map(({ asset, tickers }) => ({ id: asset, title: asset, href: `/?asset=${asset}&expiry=${expiry.date}`, prefix: `${asset}-`, at: expiry.at, tickers }))} />
     {cards.length === 0 && <p className="error" role="alert">No market can be drawn that day.</p>}
     {absent.length > 0 && <p className="cover-absent">Not shown that day:{' '}
       {absent.map((asset, index) => <span key={asset}>{index ? ', ' : ''}<Link href={`/?asset=${asset}`}>{asset}</Link></span>)}
@@ -57,12 +57,8 @@ export async function Cover({ wanted }: { wanted?: string }) {
   </>
 }
 
-/** One asset, and its odds for every date it trades. Each card opens that date's full chart. */
-export async function Dates({ wanted }: { wanted: string }) {
-  let assets: string[]
-  try { assets = await listAssets() } catch (error) { return <><h1>Where will it be?</h1><p className="error" role="alert">{message(error)}</p></> }
-  const asset = assets.find(item => item === wanted) ?? assets[0]
-  const expiries = await readAsset(asset).then(read => read.expiries, () => [])
+/** Under an asset's chart: its odds for every other date it trades. Each card opens that date's chart. */
+export async function OtherDates({ asset, expiries }: { asset: string; expiries: Expiry[] }) {
   const cards = (await Promise.all(expiries.map(async expiry => {
     try {
       const tickers = await readTickers(asset, expiry), implied = impliedDistribution(parseChain(tickers, expiry.at))
@@ -71,15 +67,9 @@ export async function Dates({ wanted }: { wanted: string }) {
       return []
     }
   }))).flat()
-  const absent = expiries.filter(expiry => !cards.some(card => card.expiry === expiry))
-  return <>
-    <h1>Where will{' '}
-      <Pick key={asset} label="Asset" value={asset} options={assets.map(item => ({ value: item, text: item, href: `/?asset=${item}` }))} /> be?
-    </h1>
+  if (!cards.length) return null
+  return <section className="other-dates">
+    <h2 className="cover-date">Other dates</h2>
     <CoverCards cards={cards.map(({ expiry, tickers }) => ({ id: expiry.date, title: fullDay.format(expiry.at * 1000), href: `/?asset=${asset}&expiry=${expiry.date}`, prefix: `${asset}-${expiry.date}-`, at: expiry.at, tickers }))} />
-    {cards.length === 0 && <p className="error" role="alert">No {asset} date can be drawn right now.</p>}
-    {absent.length > 0 && <p className="cover-absent">Not shown:{' '}
-      {absent.map((expiry, index) => <span key={expiry.date}>{index ? ', ' : ''}<Link href={`/?asset=${asset}&expiry=${expiry.date}`}>{fullDay.format(expiry.at * 1000)}</Link></span>)}
-    </p>}
-  </>
+  </section>
 }

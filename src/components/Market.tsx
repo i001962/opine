@@ -1,7 +1,7 @@
 'use client'
 
 import { Pick } from './Pick'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Coefficients } from '@/domain/distribution'
 import { impliedDistribution, sharesWithBids } from '@/domain/implied'
 import { sharesFromHeld, type HeldLeg, type Specs } from '@/domain/orders'
@@ -15,7 +15,7 @@ import { DistributionChart } from './DistributionChart'
 const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
 /** The question, its two choices, and the answer: drawn from the server's first read, then kept current by Derive's socket. */
-export function Market({ assets, asset, expiries, expiry, tickers: first, specs, error }: {
+export function Market({ assets, asset, expiries, expiry, tickers: first, specs, error, children }: {
   assets: string[]
   asset: string
   expiries: Expiry[]
@@ -23,6 +23,8 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, specs,
   tickers?: Tickers
   specs?: Specs
   error?: string
+  /** Shown under the chart's notes: the asset's other dates. */
+  children?: ReactNode
 }) {
   const { tickers, live } = useLiveTickers(first)
   // The user's own shape. The order engine will read it from here.
@@ -92,7 +94,7 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, specs,
       Where will{' '}
       <Pick label="Asset" value={asset} options={assets.map(item => ({ value: item, text: item, href: `/?asset=${item}` }))} />
       {expiry && <>{' '}be on{' '}
-        <Pick label="Date" value={expiry.date} options={[...expiries.map(item => ({ value: item.date, text: fullDay.format(item.at * 1000), href: `/?asset=${asset}&expiry=${item.date}` })), { value: 'all', text: 'Every date', href: `/?asset=${asset}` }]} />
+        <Pick label="Date" value={expiry.date} options={expiries.map(item => ({ value: item.date, text: fullDay.format(item.at * 1000), href: `/?asset=${asset}&expiry=${item.date}` }))} />
       </>}{expiry ? '?' : ' be?'}
     </h1>
     {problem && <p className="error" role="alert">{problem}</p>}
@@ -115,6 +117,7 @@ export function Market({ assets, asset, expiries, expiry, tickers: first, specs,
           <li>The market&apos;s price for {asset} on that date is {formatPrice(read.chain.forward)}.</li>
         </ul>
       </details>
+      {children}
       </DistributionChart>
     </section>}
   </>

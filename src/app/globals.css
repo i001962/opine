@@ -229,6 +229,10 @@ body:has(.cover) main { padding-top: 0; }
 .mini-now { stroke: var(--accent); stroke-width: 1.5; }
 .mini-probe, .chart-probe { stroke: var(--ink); stroke-opacity: .5; stroke-width: 1; }
 .mini .mini-at, .chart .chart-read { fill: var(--ink); font-weight: 650; }
+.other-dates { margin-top: clamp(40px, 6vw, 72px); }
+/* The chart above already says the price now, and the cards are narrower here. */
+.other-dates .cover-card-head span { display: none; }
+.other-dates .cover-card-head b { font-size: 20px; }
 .cover-absent { margin: 18px 0 0; font-size: 13px; color: var(--muted); }
 .cover-absent a { color: var(--ink); text-underline-offset: 2px; }
 
