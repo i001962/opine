@@ -203,14 +203,19 @@ function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, b
   // Anchors sit on the line the hand shapes: the person's own once drawn, the market's until then.
   const held_ = own?.line ?? line
   const anchors = shape && held_ ? (() => {
-    const curve = priceCurve(shape), top = held_.reduce((best, bucket) => bucket.density > best.density ? bucket : best)
+    const curve = priceCurve(shape), topAt = held_.reduce((best, bucket, index) => bucket.density > held_[best].density ? index : best, 0)
+    // The line is drawn in short steps, so its tallest step moves a whole step at a time. The peak's place is read
+    // between steps, from the tallest and the two beside it, so the dot glides.
+    const [a, b, c] = [held_[Math.max(0, topAt - 1)].density, held_[topAt].density, held_[Math.min(held_.length - 1, topAt + 1)].density]
+    const wide = held_[topAt].upper - held_[topAt].lower, bend = a - 2 * b + c
+    const summit = (held_[topAt].lower + held_[topAt].upper) / 2 + (bend < 0 ? Math.max(-.5, Math.min(.5, (a - c) / (2 * bend))) * wide : 0)
     const on = (price: number) => {
       const index = Math.max(0, held_.findIndex(bucket => bucket.upper >= price)), here = held_[index], next = held_[Math.min(held_.length - 1, index + 3)], before = held_[Math.max(0, index - 3)]
       // The line's direction here on screen, for a tail's handle to lie along.
       const slope = Math.atan2(y(Math.min(next.density, peak)) - y(Math.min(before.density, peak)), x(next.upper) - x(before.lower))
       return { x: x(price), y: y(Math.min(here.density, peak)), slope }
     }
-    return { left: on(clamp(curve.quantile(.1))), body: { ...on((top.lower + top.upper) / 2), slope: 0 }, right: on(clamp(curve.quantile(.9))) }
+    return { left: on(clamp(curve.quantile(.1))), body: { ...on(summit), x: x(summit), slope: 0 }, right: on(clamp(curve.quantile(.9))) }
   })() : null
   // Where a pointer is on the drawing, in the drawing's own units.
   const spot = (event: { clientX: number; clientY: number }) => {
@@ -224,7 +229,8 @@ function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, b
     const [sx, sy] = spot(event)
     const near = (['left', 'body', 'right'] as const).map(name => ({ name, far: Math.hypot(anchors[name].x - sx, anchors[name].y - sy) })).sort((a, b) => a.far - b.far)[0]
     if (near.far > 28 || picked?.anchor === near.name) return setPicked(null)
-    const reach = near.name === 'body' ? 56 : 44, slope = anchors[near.name].slope, out = near.name === 'left' ? -1 : 1
+    // A long handle is a long lever: the same move of the hand turns it less.
+    const reach = near.name === 'body' ? 96 : 68, slope = anchors[near.name].slope, out = near.name === 'left' ? -1 : 1
     setPicked({ anchor: near.name, dx: Math.cos(slope) * reach * out, dy: Math.sin(slope) * reach * out })
   }
   // Pulling a handle's end. Longer or shorter: the middle flatter or sharper, a tail reaching further or pulled in.
@@ -233,24 +239,24 @@ function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, b
     const grab = handling.current
     if (!grab) return
     const [sx, sy] = spot(event), v = [sx - grab.ax, sy - grab.ay] as const, long = Math.hypot(v[0], v[1])
-    if (long < 14) return
+    if (long < 24) return
     const ratio = Math.min(4, Math.max(.25, long / Math.hypot(grab.v0[0], grab.v0[1])))
     let turn = Math.atan2(-v[1], v[0]) - Math.atan2(-grab.v0[1], grab.v0[0])
     turn = Math.max(-1.2, Math.min(1.2, Math.atan2(Math.sin(turn), Math.cos(turn))))
     let next: Coefficients | null
     if (grab.anchor === 'body') {
-      const flat = sharpen(grab.from, ratio ** -.6)
-      // The peak moves toward the raised end: the tail behind it stretches out, and the median stays put.
-      next = (turn >= 0 ? lean(flat, 'left', Math.exp(-.45 * turn)) : lean(flat, 'right', Math.exp(-.45 * turn))) ?? flat
+      // The peak moves toward the raised end: the tail behind it stretches out, and the median stays put. A lean that
+      // would not be a valid curve is not drawn: the curve waits where it was, it never drops the lean and hops back.
+      next = lean(sharpen(grab.from, ratio ** -.2), turn >= 0 ? 'left' : 'right', Math.exp(-.12 * turn))
     } else {
       const out = grab.anchor === 'right' ? 1 : -1
-      const pulled = lean(grab.from, grab.anchor, ratio ** (.08 * out))
-      next = pulled && tilt(pulled, grab.anchor, Math.max(.5, 1 + out * turn * .1))
+      const pulled = lean(grab.from, grab.anchor, ratio ** (.03 * out))
+      next = pulled && tilt(pulled, grab.anchor, Math.max(.5, 1 + out * turn * .03))
       if (next && fit && next[1] < NARROWEST * fit[1] && next[1] < grab.from[1]) next = null
     }
     if (next) onMine?.(next)
     // The handle is drawn as long as it was pulled, within reason, so its end stays near the hand.
-    const shown = Math.min(170, Math.max(28, long)) / long * (grab.inner ? -1 : 1)
+    const shown = Math.min(190, Math.max(48, long)) / long * (grab.inner ? -1 : 1)
     setPicked({ anchor: grab.anchor, dx: v[0] * shown, dy: v[1] * shown, tip: [sx, sy], inner: grab.inner })
   }
   const handleAt = anchors && picked && shape ? anchors[picked.anchor] : null
