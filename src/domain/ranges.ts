@@ -211,9 +211,9 @@ export function plotOf(ranges: readonly RangeBin[], shares: readonly number[], f
   const reach = (last - first) * TAIL_REACH
   // Snapped outward to a twentieth of the strike span, so the axis holds still while a live curve breathes.
   const step = (last - first) / 20
-  // A live chart passes the frame of its first curve back in, so the axis and its labels do not move at all.
-  const low = curve && frame ? frame.low : curve ? Math.max(0, first - reach, Math.floor(Math.min(first, curve.quantile(TAIL_CHANCE)) / step) * step) : first
-  const high = curve && frame ? frame.high : curve ? Math.min(last + reach, Math.ceil(Math.max(last, curve.quantile(1 - TAIL_CHANCE)) / step) * step) : last
+  // A live chart passes the frame of its first curve back in, so the axis and its labels do not move at all, even on a tick no curve fits.
+  const low = frame ? frame.low : curve ? Math.max(0, first - reach, Math.floor(Math.min(first, curve.quantile(TAIL_CHANCE)) / step) * step) : first
+  const high = frame ? frame.high : curve ? Math.min(last + reach, Math.ceil(Math.max(last, curve.quantile(1 - TAIL_CHANCE)) / step) * step) : last
   // A tail bar spreads the part of the tail's exact share that the curve places on the plot.
   const bars = ranges.flatMap((range, index) => {
     const from = range.lower ?? low, to = range.upper ?? high
