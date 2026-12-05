@@ -338,7 +338,6 @@ function Chart({ note, depth, ranges, shares, now, band, mine, onMine, book, spe
       {/* A tail with no curve to shape it has no bar, so its share is stated here instead of dropped. */}
       {ranges.filter(range => (range.lower === null || range.upper === null) && !bars.some(bar => bar.range === range))
         .map(range => <span key={range.tierId}>{describe(range)}</span>)}
-      {own && onMine && <button type="button" className="distribution-reset" onClick={() => onMine(null)}>Reset</button>}
     </div>
     </div>
     {children}
@@ -346,7 +345,8 @@ function Chart({ note, depth, ranges, shares, now, band, mine, onMine, book, spe
     {/* The column stays when a live read leaves the market without a curve: a vanished panel explains nothing. */}
     {onMine && <div className="chart-side">
       <h2>{changing ? 'Change your position' : 'What do you think?'}</h2>
-      <p className="hint">{shape ? <><span className="touch-only">Hold and draw</span><span className="mouse-only">Draw</span> your curve on the chart</> : 'These prices are too uneven to draw a shape on.'}</p>
+      <p className="hint">{shape ? <><span className="touch-only">Hold and draw</span><span className="mouse-only">Draw</span> your curve on the chart</> : 'These prices are too uneven to draw a shape on.'}
+        {own && onMine && <button type="button" className="distribution-reset" onClick={() => onMine(null)}>Reset</button>}</p>
       {/* The trade form waits for a drawn shape, or a position already held. */}
       {shape && open && <Trade changing={changing} snapshot={changing ? Object.fromEntries(holdings!.map(leg => [leg.option.name, leg.amount])) : undefined} onTraded={onTraded} prepared={standing ?? (mine && trade ? trade.prepared : null)} live={live} onRequote={() => setAsked(asked + 1)} amount={amount} onAmount={setAmount} mode={mode} onMode={setMode}
       tick={specs?.tick ?? .01} x={x} width={width} left={LEFT} right={RIGHT} low={low} high={high} now={now} />}

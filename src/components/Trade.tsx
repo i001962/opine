@@ -102,6 +102,7 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
       // What is sent is exactly the prepared orders, as they stand when the button is pressed. Live price ticks must not restart a sign-in or a deposit under way.
       const sendingLegs = ready.legs.map(leg => ({ instrument: leg.option.name, side: leg.side, amount: leg.amount, price: leg.price }))
       const asset = ready.legs[0]?.option.name.split('-')[0] ?? ''
+      const sells = ready.legs.filter(leg => leg.side === 'sell'), buys = ready.legs.length - sells.length
       return <>
         <div className="trade-view">
         <dl className="trade-stats">
@@ -160,7 +161,11 @@ export function Trade({ prepared, live, onRequote, amount, onAmount, mode, onMod
               <td>${leg.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: Math.max(2, Math.ceil(-Math.log10(tick))) })}</td>
             </tr>)}</tbody>
           </table>
-          <p className="hint trade-sum">Each buy lifts the profit line on one side of its price, each sell lowers it. Together they make the line above.</p>
+          <p className="hint trade-sum">{changing ? 'Together these orders turn your position into the line above.' : <>
+            {buys === 1 ? 'The buy pays' : `The ${buys} buys pay`} where you see more chance than the market.{' '}
+            {sells.length > 0 && <>{sells.length === 1 ? 'The sell brings' : `The ${sells.length} sells bring`} in {dollars(sells.reduce((sum, leg) => sum + leg.amount * leg.price, 0))} now by giving up profit where you see less.{' '}</>}
+            Together: profit if it ends {regions}, and never lose more than {round(ready.maxLoss + slip)}.
+          </>}</p>
         </details>
         {mode === 'rest' ? <div className="trade-row">
           {TRADING ? <Execute key={mode} label={`Post ${ready.legs.length} resting order${ready.legs.length === 1 ? '' : 's'}`} asset={asset} mode="rest" legs={sendingLegs} needs={ready.maxLoss} ceiling={ready.maxLoss} tick={tick} /> : <>
