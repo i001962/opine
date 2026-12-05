@@ -97,6 +97,13 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .chart polygon:focus-visible { stroke: var(--ink); stroke-width: 2; }
 .chart-crowd-curve { stroke: var(--cta); stroke-width: 2.2; fill: none; }
 .chart-mine-curve { stroke: var(--blue); stroke-width: 2.8; fill: none; }
+/* Where the curve is held by, and the handle through the one picked. */
+.chart-anchor { fill: var(--surface); stroke: var(--blue); stroke-width: 2; opacity: .55; transition: opacity .2s ease; }
+.chart:hover .chart-anchor, .chart-anchor[data-picked] { opacity: 1; }
+.chart-anchor[data-picked] { fill: var(--blue); }
+.chart-handle line { stroke: var(--blue); stroke-width: 1.4; }
+.chart-knob { fill: var(--blue); }
+.chart-knob-reach { fill: transparent; cursor: move; touch-action: none; }
 .chart[data-editing] { cursor: grab; -webkit-touch-callout: none; }
 .chart[data-held] { outline: 2px solid var(--blue); outline-offset: 4px; }
 .touch-only { display: none; }

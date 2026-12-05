@@ -65,13 +65,18 @@ function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, b
   const pinch = useRef<{ apart: number; from: Coefficients; upright: boolean } | null>(null)
   const upright = () => { const [a, b] = [...fingers.current.values()]; return !!a && !!b && Math.abs(a.y - b.y) > Math.abs(a.x - b.x) }
   const apart = () => { const [a, b] = [...fingers.current.values()]; return a && b ? Math.max(24, Math.hypot(a.x - b.x, a.y - b.y)) : 0 }
+  // The three places a curve is held by: each tail and the middle. A tap picks one, and a handle appears through it.
+  type Anchor = 'left' | 'body' | 'right'
+  // The picked anchor and its handle: the vector, in the drawing's units, from the anchor to the handle's outer end.
+  const [picked, setPicked] = useState<{ anchor: Anchor; dx: number; dy: number; /** While an end is pulled: where the hand is, so that end stays under it as the curve moves. */ tip?: readonly [number, number]; inner?: boolean } | null>(null)
+  const handling = useRef<{ from: Coefficients; anchor: Anchor; ax: number; ay: number; v0: [number, number]; inner: boolean } | null>(null)
   const lift = (event: { pointerId: number }) => { fingers.current.delete(event.pointerId); pinch.current = null; release() }
   // What the wheel listener below reshapes: it is attached once, so it reads the latest shape from here.
   const reshaping = useRef<{ shape: Coefficients | null; move?: (from: Coefficients, times: number, spread: number) => void }>({ shape: null })
   useEffect(() => {
     const chart = element.current
     // Once the hold has registered, the page must not scroll under the finger. React's own touch listeners cannot stop it.
-    const stay = (event: TouchEvent) => { if ((drag.current?.armed || pinch.current) && event.cancelable) event.preventDefault() }
+    const stay = (event: TouchEvent) => { if ((drag.current?.armed || pinch.current || handling.current) && event.cancelable) event.preventDefault() }
     // A trackpad pinch arrives as a wheel event with the control key set. Without this the browser zooms the page.
     const squeeze = (event: WheelEvent) => {
       const { shape, move } = reshaping.current
@@ -195,6 +200,72 @@ function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, b
     if (last) while (kept.length && x(edge) - x(kept[kept.length - 1]) < LABEL_SPACE) kept.pop()
     return last || !kept.length || x(edge) - x(kept[kept.length - 1]) >= LABEL_SPACE ? [...kept, edge] : kept
   }, [])
+  // Anchors sit on the line the hand shapes: the person's own once drawn, the market's until then.
+  const held_ = own?.line ?? line
+  const anchors = shape && held_ ? (() => {
+    const curve = priceCurve(shape), top = held_.reduce((best, bucket) => bucket.density > best.density ? bucket : best)
+    const on = (price: number) => {
+      const index = Math.max(0, held_.findIndex(bucket => bucket.upper >= price)), here = held_[index], next = held_[Math.min(held_.length - 1, index + 3)], before = held_[Math.max(0, index - 3)]
+      // The line's direction here on screen, for a tail's handle to lie along.
+      const slope = Math.atan2(y(Math.min(next.density, peak)) - y(Math.min(before.density, peak)), x(next.upper) - x(before.lower))
+      return { x: x(price), y: y(Math.min(here.density, peak)), slope }
+    }
+    return { left: on(clamp(curve.quantile(.1))), body: { ...on((top.lower + top.upper) / 2), slope: 0 }, right: on(clamp(curve.quantile(.9))) }
+  })() : null
+  // Where a pointer is on the drawing, in the drawing's own units.
+  const spot = (event: { clientX: number; clientY: number }) => {
+    const bounds = element.current!.getBoundingClientRect()
+    return [(event.clientX - bounds.left) / bounds.width * width, (event.clientY - bounds.top) / bounds.height * HEIGHT] as const
+  }
+  // A press that never became a drag picks the anchor under it, or puts the handle away.
+  const tap = (event: { clientX: number; clientY: number }) => {
+    const start = drag.current
+    if (!start || start.moved || !anchors) return
+    const [sx, sy] = spot(event)
+    const near = (['left', 'body', 'right'] as const).map(name => ({ name, far: Math.hypot(anchors[name].x - sx, anchors[name].y - sy) })).sort((a, b) => a.far - b.far)[0]
+    if (near.far > 28 || picked?.anchor === near.name) return setPicked(null)
+    const reach = near.name === 'body' ? 56 : 44, slope = anchors[near.name].slope, out = near.name === 'left' ? -1 : 1
+    setPicked({ anchor: near.name, dx: Math.cos(slope) * reach * out, dy: Math.sin(slope) * reach * out })
+  }
+  // Pulling a handle's end. Longer or shorter: the middle flatter or sharper, a tail reaching further or pulled in.
+  // Turned: the middle leans toward the raised end, a tail draws the centre toward itself.
+  const pull = (event: { clientX: number; clientY: number }) => {
+    const grab = handling.current
+    if (!grab) return
+    const [sx, sy] = spot(event), v = [sx - grab.ax, sy - grab.ay] as const, long = Math.hypot(v[0], v[1])
+    if (long < 14) return
+    const ratio = Math.min(4, Math.max(.25, long / Math.hypot(grab.v0[0], grab.v0[1])))
+    let turn = Math.atan2(-v[1], v[0]) - Math.atan2(-grab.v0[1], grab.v0[0])
+    turn = Math.max(-1.2, Math.min(1.2, Math.atan2(Math.sin(turn), Math.cos(turn))))
+    let next: Coefficients | null
+    if (grab.anchor === 'body') {
+      const flat = sharpen(grab.from, ratio ** -.6)
+      // The peak moves toward the raised end: the tail behind it stretches out, and the median stays put.
+      next = (turn >= 0 ? lean(flat, 'left', Math.exp(-.45 * turn)) : lean(flat, 'right', Math.exp(-.45 * turn))) ?? flat
+    } else {
+      const out = grab.anchor === 'right' ? 1 : -1
+      const pulled = lean(grab.from, grab.anchor, ratio ** (.08 * out))
+      next = pulled && tilt(pulled, grab.anchor, Math.max(.5, 1 + out * turn * .1))
+      if (next && fit && next[1] < NARROWEST * fit[1] && next[1] < grab.from[1]) next = null
+    }
+    if (next) onMine?.(next)
+    // The handle is drawn as long as it was pulled, within reason, so its end stays near the hand.
+    const shown = Math.min(170, Math.max(28, long)) / long * (grab.inner ? -1 : 1)
+    setPicked({ anchor: grab.anchor, dx: v[0] * shown, dy: v[1] * shown, tip: [sx, sy], inner: grab.inner })
+  }
+  const handleAt = anchors && picked && shape ? anchors[picked.anchor] : null
+  // While pulled, the handle runs from the hand through the anchor wherever the curve has taken it.
+  const reach = handleAt && picked ? picked.tip ? [(picked.tip[0] - handleAt.x) * (picked.inner ? -1 : 1), (picked.tip[1] - handleAt.y) * (picked.inner ? -1 : 1)] : [picked.dx, picked.dy] : null
+  const handle = handleAt && reach ? { ends: [[handleAt.x + reach[0], handleAt.y + reach[1]], [handleAt.x - reach[0], handleAt.y - reach[1]]] } : null
+  const grabKnob = (event: React.PointerEvent<SVGGElement>) => {
+    if (event.button !== 0 || !handleAt || !picked || !shape) return
+    event.stopPropagation()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    const inner = event.currentTarget.dataset.inner === '1'
+    handling.current = { from: shape, anchor: picked.anchor, ax: handleAt.x, ay: handleAt.y, v0: inner ? [-picked.dx, -picked.dy] : [picked.dx, picked.dy], inner }
+    setShaping(true); onShaping(true)
+  }
+  const dropKnob = (event: React.PointerEvent<SVGGElement>) => { event.stopPropagation(); handling.current = null; if (picked) setPicked({ anchor: picked.anchor, dx: picked.dx, dy: picked.dy }); release() }
   const steps = (path: { lower: number; upper: number; density: number }[]) =>
     path.map((bucket, index) => `${index ? 'L' : 'M'}${x(bucket.lower)},${y(Math.min(bucket.density, peak))} L${x(bucket.upper)},${y(Math.min(bucket.density, peak))}`).join(' ')
 
@@ -284,7 +355,7 @@ function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, b
           if (event.shiftKey) { onMine?.(sharpen(start.from, Math.exp((start.y - event.clientY) / 140))); return }
           move(start.from, Math.max(.05, 1 + moved / start.median), Math.exp(Math.max(-2, Math.min(2, (event.clientY - start.y) / 140))))
         }}
-        onPointerUp={lift} onPointerCancel={lift} onLostPointerCapture={lift}
+        onPointerUp={event => { tap(event); lift(event) }} onPointerCancel={lift} onLostPointerCapture={lift}
         onKeyDown={event => {
           // Metalog's keys while a shape is drawn: arrows move it, Shift or up and down change its spread.
           if (shape && onMine && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
@@ -294,7 +365,7 @@ function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, b
             return event.shiftKey || ['ArrowUp', 'ArrowDown'].includes(event.key) ? move(shape, 1, wider ? 1.05 : 1 / 1.05) : move(shape, up ? 1.015 : 1 / 1.015, 1)
           }
         }}>
-        <desc id={descriptionId}>Bars show the chance of each price range divided by its width; the line is a smooth curve through them. The dashed bars at either end are the tails beyond the listed strikes.{shape ? ' Drag to draw your own shape: sideways to move it, up to make it taller and narrower, down to make it flatter and wider. Drag one of its tails sideways to pull that tail alone, or lift it to draw the centre toward that side. Pinch with one finger above the other, or hold Shift and drag up or down, to sharpen or flatten the middle. Pinch to narrow it or spread to widen it. The left and right arrows move it; up and down do the same as dragging.' : ''}</desc>
+        <desc id={descriptionId}>Bars show the chance of each price range divided by its width; the line is a smooth curve through them. The dashed bars at either end are the tails beyond the listed strikes.{shape ? ' Drag to draw your own shape: sideways to move it, up to make it taller and narrower, down to make it flatter and wider. The three dots mark where it is held: tap one for a handle, then pull the handle longer or shorter, or turn it. Drag one of its tails sideways to pull that tail alone, or lift it to draw the centre toward that side. Pinch with one finger above the other, or hold Shift and drag up or down, to sharpen or flatten the middle. Pinch to narrow it or spread to widen it. The left and right arrows move it; up and down do the same as dragging.' : ''}</desc>
         <defs><pattern id={dots} width="7" height="7" patternUnits="userSpaceOnUse">
           <circle cx="2" cy="2" r="1.7" className="dot-a" /><circle cx="5.5" cy="5" r="1.5" className="dot-b" /><circle cx="5" cy="1.5" r=".9" className="dot-c" />
         </pattern></defs>
@@ -316,6 +387,18 @@ function Chart({ note, hidden, depth, ranges, shares, now, band, mine, onMine, b
         })()}
         {line && <path className="chart-crowd-curve" pointerEvents="none" d={steps(line)} />}
         {own && <path className="chart-mine-curve" pointerEvents="none" d={steps(own.line)} />}
+        {anchors && (['left', 'body', 'right'] as const).map(name => <circle key={name} className="chart-anchor" pointerEvents="none" cx={anchors[name].x} cy={anchors[name].y} r="5"
+          data-picked={picked?.anchor === name ? 'true' : undefined} />)}
+        {handle && <g className="chart-handle">
+          <line x1={handle.ends[0][0]} y1={handle.ends[0][1]} x2={handle.ends[1][0]} y2={handle.ends[1][1]} pointerEvents="none" />
+          {handle.ends.map(([cx, cy], index) => <g key={index} data-inner={index} onPointerDown={grabKnob}
+            onPointerMove={event => { event.stopPropagation(); pull(event) }}
+            onPointerUp={dropKnob} onPointerCancel={dropKnob}>
+            {/* A wide, unseen target around the small knob, for a finger. */}
+            <circle className="chart-knob-reach" cx={cx} cy={cy} r="20" />
+            <circle className="chart-knob" cx={cx} cy={cy} r="6" pointerEvents="none" />
+          </g>)}
+        </g>}
         {trade?.after && <path className="chart-after" pointerEvents="none" d={bars.filter(bar => !bar.tail).map((bar, index) => {
           const level = y(Math.min(peak, trade.after![ranges.indexOf(bar.range)] / (bar.to - bar.from)))
           return `${index ? 'L' : 'M'}${x(bar.from)},${level} L${x(bar.to)},${level}`
