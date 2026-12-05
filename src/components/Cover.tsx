@@ -57,8 +57,8 @@ export async function Cover({ wanted }: { wanted?: string }) {
   </>
 }
 
-/** Under an asset's chart: its odds for every other date it trades. Each card opens that date's chart. */
-export async function OtherDates({ asset, expiries }: { asset: string; expiries: Expiry[] }) {
+/** Under an asset's chart: its odds for every date it trades, the one on the chart marked. Each card opens that date's chart. */
+export async function Dates({ asset, expiries, current }: { asset: string; expiries: Expiry[]; current?: string }) {
   const cards = (await Promise.all(expiries.map(async expiry => {
     try {
       const tickers = await readTickers(asset, expiry), implied = impliedDistribution(parseChain(tickers, expiry.at))
@@ -69,7 +69,7 @@ export async function OtherDates({ asset, expiries }: { asset: string; expiries:
   }))).flat()
   if (!cards.length) return null
   return <section className="other-dates">
-    <h2 className="cover-date">Other dates</h2>
-    <CoverCards cards={cards.map(({ expiry, tickers }) => ({ id: expiry.date, title: fullDay.format(expiry.at * 1000), href: `/?asset=${asset}&expiry=${expiry.date}`, prefix: `${asset}-${expiry.date}-`, at: expiry.at, tickers }))} />
+    <h2 className="cover-date">All dates</h2>
+    <CoverCards cards={cards.map(({ expiry, tickers }) => ({ id: expiry.date, title: fullDay.format(expiry.at * 1000), href: `/?asset=${asset}&expiry=${expiry.date}`, prefix: `${asset}-${expiry.date}-`, at: expiry.at, tickers, current: expiry.date === current }))} />
   </section>
 }

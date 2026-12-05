@@ -8,7 +8,7 @@ import { parseChain, type Tickers } from '@/lib/derive-wire'
 import { useLiveTickers } from '@/lib/live'
 import { MiniChart } from './MiniChart'
 
-export type Card = { id: string; title: string; href: string; /** What its options' names start with. */ prefix: string; at: number; tickers: Tickers }
+export type Card = { id: string; title: string; href: string; /** What its options' names start with. */ prefix: string; at: number; tickers: Tickers; /** The one already open on the page. */ current?: boolean }
 
 /** A grid of small charts, kept current by one socket for all of them. Each keeps the strikes of its first read, so its axis does not jump. */
 export function CoverCards({ cards }: { cards: Card[] }) {
@@ -27,7 +27,7 @@ export function CoverCards({ cards }: { cards: Card[] }) {
   })
   return <ul className="cover-grid">
     {shown.map(({ card, implied, spot }) => <li key={card.id}>
-      <Link className="cover-card" href={card.href}>
+      <Link className="cover-card" href={card.href} aria-current={card.current ? 'page' : undefined}>
         <span className="cover-card-head"><b>{card.title}</b>{spot !== undefined && <span>Now {formatPrice(spot)}</span>}</span>
         <MiniChart id={`mini-${card.id}`} ranges={implied.ranges} shares={implied.shares} now={spot} />
       </Link>

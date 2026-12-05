@@ -1,5 +1,5 @@
 import { Suspense } from 'react'
-import { Cover, OtherDates } from '@/components/Cover'
+import { Cover, Dates } from '@/components/Cover'
 import { CoverGhost, MarketGhost } from '@/components/Ghosts'
 import { Market } from '@/components/Market'
 import { listAssets, readAsset, readTickers } from '@/lib/derive'
@@ -51,8 +51,8 @@ async function MarketPage({ wanted }: { wanted: { asset?: string; expiry?: strin
   const { assets, asset, expiries, expiry, specs, tickers, error } = await load(wanted)
   if (!assets) return <><h1>Where will it be?</h1><p className="error" role="alert">{error}</p></>
   return <Market key={`${asset}-${expiry?.date}`} assets={assets} asset={asset} expiries={expiries} expiry={expiry} tickers={tickers} specs={specs ?? undefined} error={error}>
-    {/* The other dates arrive on their own, so the chart never waits for them. */}
-    <Suspense fallback={null}><OtherDates asset={asset} expiries={expiries.filter(item => item !== expiry)} /></Suspense>
+    {/* The dates arrive on their own, so the chart never waits for them. */}
+    <Suspense fallback={null}><Dates asset={asset} expiries={expiries} current={expiry?.date} /></Suspense>
   </Market>
 
 }

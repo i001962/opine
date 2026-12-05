@@ -220,6 +220,7 @@ body:has(.cover) main { padding-top: 0; }
 @media (min-width: 960px) { .cover-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; } }
 .cover-card { display: block; height: 100%; padding: 14px 16px 8px; border: 1px solid var(--line); background: color-mix(in srgb, var(--sunk) 45%, transparent); color: inherit; text-decoration: none; }
 .cover-card:hover { border-color: var(--ink); }
+.cover-card[aria-current] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .cover-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .cover-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .cover-card-head b { font: 600 24px/1.1 var(--serif); letter-spacing: -.01em; color: var(--ink); }
