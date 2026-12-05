@@ -437,7 +437,7 @@ public struct MarketView: View {
         // never mid-word, as the legend already does.
         let size = Self.headlineSize(for: width)
         let tracking = -0.015 * size
-        FlowLayout(spacing: 4, lineSpacing: 2) {
+        return FlowLayout(spacing: 4, lineSpacing: 2) {
             Text("Where will")
                 .font(OpineTheme.headline(size: size)).tracking(tracking)
                 .fixedSize()
