@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useMemo } from 'react'
 import { impliedDistribution } from '@/domain/implied'
-import { formatPrice, plotOf, rangeEdges } from '@/domain/ranges'
+import { plotOf, rangeEdges } from '@/domain/ranges'
 import { depth, parseChain, type Tickers } from '@/lib/derive-wire'
 import { useLiveTickers } from '@/lib/live'
 import { MiniChart } from './MiniChart'
@@ -34,8 +34,8 @@ export function CoverCards({ cards, shared }: { cards: Card[]; /** The cards are
   return <ul className="cover-grid">
     {shown.map(({ card, implied, spot }) => <li key={card.id}>
       <Link className="cover-card" href={card.href} aria-current={card.current ? 'page' : undefined}>
-        <span className="cover-card-head"><b>{card.title}</b><span>{spot !== undefined && <i className="cover-now">Now {formatPrice(spot)}</i>}<i>{depth(card.tickers).open} open</i><i>{depth(card.tickers).traded} today</i></span></span>
-        <MiniChart id={`mini-${card.id}`} ranges={implied.ranges} shares={implied.shares} now={spot} frame={frame} />
+        <span className="cover-card-head"><b>{card.title}</b><span><i>{depth(card.tickers).open} open</i><i>{depth(card.tickers).traded} today</i></span></span>
+        <MiniChart id={`mini-${card.id}`} ranges={implied.ranges} shares={implied.shares} now={spot} priced={!shared} frame={frame} />
       </Link>
     </li>)}
   </ul>
