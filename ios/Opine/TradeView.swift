@@ -367,9 +367,9 @@ public struct TradeView: View {
 
     private func grouped(_ whole: String) -> String {
         let chars = Array(whole.reversed())
-        return chars.enumerated().map { index, char in
+        return String(chars.enumerated().map { index, char in
             index % 3 == 2 && index < chars.count - 1 ? "\(char)," : String(char)
-        }.joined().reversed()
+        }.joined().reversed())
     }
 
     private func dollars(_ value: Double) -> String {
@@ -381,7 +381,7 @@ public struct TradeView: View {
 
     private func roundDollars(_ value: Double) -> String {
         let sign = value < 0 ? "-" : ""
-        return "\(sign)$\(grouped(String(Int(abs(value).rounded())))"
+        return "\(sign)$\(grouped(String(Int(abs(value).rounded()))))"
     }
 
     private func formatAmount(_ value: Double) -> String {
