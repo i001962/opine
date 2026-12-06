@@ -1,8 +1,9 @@
-import { Suspense } from 'react'
-import { Cover } from '@/components/Cover'
+import { Suspense, type ReactNode } from 'react'
+import { AssetDates, Cover, Dates } from '@/components/Cover'
 import { CoverGhost, MarketGhost } from '@/components/Ghosts'
 import { Market } from '@/components/Market'
 import { listAssets, readAsset, readTickers } from '@/lib/derive'
+import { serverNow } from '@/lib/derive-wire'
 
 const WEEK = 7 * 24 * 60 * 60
 const message = (error: unknown) => error instanceof Error ? error.message : 'Derive could not be read.'
@@ -34,21 +35,32 @@ async function load(wanted: { asset?: string; expiry?: string }) {
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ asset?: string; expiry?: string }> }) {
   const wanted = await searchParams
-  // Without an asset this is the cover. Its title shows at once; the odds follow when Derive has been read.
-  if (!wanted.asset) return <div className="cover">
+  const { asset, expiry } = wanted
+  // One boundary, with no key, for every view: the first load shows the view's outline, and a move from one view to
+  // another keeps what is on screen until the next has been read, with no outline in between.
+  return <Suspense fallback={!asset ? <Shell><CoverGhost /></Shell> : expiry === 'all' ? <CoverGhost asset={asset} /> : <MarketGhost asset={asset} expiry={expiry} />}>
+    {!asset ? <Shell><Cover wanted={expiry} /></Shell> : expiry === 'all' ? <AssetDates wanted={asset} /> : <MarketPage wanted={wanted} />}
+  </Suspense>
+}
+
+/** The cover: its title, then every asset's odds for one date. */
+function Shell({ children }: { children: ReactNode }) {
+  return <div className="cover">
     <div className="cover-title">
       <span className="cover-pine" aria-hidden="true">🌲</span>
       <h1>Opine</h1>
       <p className="cover-tagline">What do we think?</p>
     </div>
-    <Suspense key={wanted.expiry} fallback={<CoverGhost />}><Cover wanted={wanted.expiry} /></Suspense>
+    {children}
   </div>
-  // The asset page shows in outline the moment its link is pressed, and fills in when Derive has been read.
-  return <Suspense key={`${wanted.asset}-${wanted.expiry}`} fallback={<MarketGhost asset={wanted.asset} expiry={wanted.expiry} />}><MarketPage wanted={wanted} /></Suspense>
 }
 
 async function MarketPage({ wanted }: { wanted: { asset?: string; expiry?: string } }) {
   const { assets, asset, expiries, expiry, specs, tickers, error } = await load(wanted)
   if (!assets) return <><h1>Where will it be?</h1><p className="error" role="alert">{error}</p></>
-  return <Market key={`${asset}-${expiry?.date}`} assets={assets} asset={asset} expiries={expiries} expiry={expiry} tickers={tickers} specs={specs ?? undefined} error={error} />
+  return <Market key={`${asset}-${expiry?.date}`} assets={assets} asset={asset} expiries={expiries} expiry={expiry} tickers={tickers} specs={specs ?? undefined} error={error} now={serverNow()}>
+    {/* The dates arrive on their own, so the chart never waits for them. */}
+    <Suspense fallback={null}><Dates asset={asset} expiries={expiries} current={expiry?.date} /></Suspense>
+  </Market>
+
 }

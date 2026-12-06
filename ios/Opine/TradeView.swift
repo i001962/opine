@@ -5,7 +5,11 @@ import SwiftUI
 /// Ported from `src/components/Trade.tsx`, in the web's Seurat styling
 /// from `src/app/globals.css`: the "Take $100 now" setup row, the
 /// tinted stats box with serif figures, the P&L drawing in the chart's
-/// own language, the ledger table, and the big rust button.
+/// own language, the ledger table, and the big rust button. The probe
+/// line is the one the distribution chart draws, shared through the
+/// view model; the chance of ending in profit reads under the P&L
+/// drawing; tapping an order in the ledger draws that order's own bend
+/// on the P&L chart.
 ///
 /// Held quote (jango's rule): the orders, sizes, figures and the P&L
 /// line are prepared when the shape, amount or mode changes, every ten
@@ -27,24 +31,41 @@ public struct TradeView: View {
     public let low: Double
     public let high: Double
     public let now: Double?
+    /// The price line shared with the distribution chart.
+    public let probe: Double?
+    /// Move the shared probe line.
+    public let onProbe: (Double?) -> Void
+    /// The chance the prepared trade ends in profit, by the market and
+    /// by the user's curve.
+    public let chance: (market: String, mine: String?)?
     public let onRequote: () -> Void
 
-    @State private var pressed = false
-    @State private var probe: Double?
+    /// The order pointed at in the ledger: its own bend is drawn on the
+    /// P&L chart.
+    @State private var pointed: String?
 
     public init(prepared: PrepareResult?, liveCost: Double? = nil,
                 amount: String, onAmount: @escaping (String) -> Void,
                 mode: TradeMode, onMode: @escaping (TradeMode) -> Void,
                 tick: Double, low: Double, high: Double, now: Double? = nil,
+                probe: Double? = nil, onProbe: @escaping (Double?) -> Void = { _ in },
+                chance: (market: String, mine: String?)? = nil,
                 onRequote: @escaping () -> Void = {}) {
         self.prepared = prepared; self.liveCost = liveCost
         self.amount = amount; self.onAmount = onAmount
         self.mode = mode; self.onMode = onMode
         self.tick = tick; self.low = low; self.high = high; self.now = now
+        self.probe = probe; self.onProbe = onProbe
+        self.chance = chance
         self.onRequote = onRequote
     }
 
     private var ready: Prepared? { prepared?.prepared }
+    /// The pointed order, if the ledger points at one.
+    private var pointedLeg: Leg? {
+        guard let pointed else { return nil }
+        return ready?.legs.first { $0.option.name == pointed }
+    }
     private var amountValue: Double { Double(amount) ?? 0 }
 
     /// The ceiling: the most a take can cost. A take is sized 2% under
@@ -78,6 +99,7 @@ public struct TradeView: View {
         }
         .onChange(of: amount) { pressed = false }
         .onChange(of: mode) { pressed = false }
+        .onChange(of: ready?.legs.map { $0.option.name ?? "" } ?? []) { pointed = nil }
     }
 
     // MARK: - Setup
@@ -202,7 +224,7 @@ public struct TradeView: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
-                        probe = price(at: value.location.x, width: geometry.size.width)
+                        onProbe(price(at: value.location.x, width: geometry.size.width))
                     }
             )
         }
@@ -225,8 +247,10 @@ public struct TradeView: View {
                         + Text(roundDollars(abs(value))).bold()
                         .foregroundStyle(value >= 0 ? OpineTheme.win : OpineTheme.lose)
                 } else {
+                    let regions = regionsText(ready)
                     Text("Profit if it ends ")
-                        + Text(regionsText(ready)).bold().foregroundStyle(OpineTheme.ink)
+                        + Text(regions).bold().foregroundStyle(OpineTheme.ink)
+                        + chanceText(regions: regions)
                 }
             } else {
                 Text("Draw your shape to see where you profit")
@@ -234,6 +258,15 @@ public struct TradeView: View {
         }
         .font(.system(size: 13))
         .foregroundStyle(OpineTheme.muted)
+    }
+
+    /// "…: 44% by the market, 61% by you" — the chance the trade ends in
+    /// profit, shown only when there is somewhere it profits.
+    private func chanceText(regions: String) -> Text {
+        guard regions != "nowhere", let chance else { return Text("") }
+        var text = ": \(chance.market) by the market"
+        if let mine = chance.mine { text += ", \(mine) by you" }
+        return Text(text)
     }
 
     /// "above $48,017" — the prices where the trade makes money, as the
@@ -333,6 +366,31 @@ public struct TradeView: View {
             context.stroke(path, with: .color(OpineTheme.blue), lineWidth: 2.4)
         }
 
+        // One order's bend: its line with what it costs or pays up front
+        // left out, so it sits on zero where the option is worth nothing.
+        // Drawn smaller when it would leave the drawing: the sentence
+        // gives its size, the line its place and direction.
+        if let ready, let part = pointedLeg {
+            let whole = partOf(part)
+            let bend = { (price: Double) in whole(price) - whole(part.option.strike) }
+            let far = bend(part.option.type == .call ? high : low)
+            let fit = min(1, (far > 0 ? ceiling : -floor) * 0.9 / (far == 0 ? 1 : abs(far)))
+            let own = { (price: Double) in bend(price) * fit }
+            let partPrices = [low, part.option.strike, high].filter { $0 >= low && $0 <= high }
+            var partPath = Path()
+            for (index, price) in partPrices.enumerated() {
+                let point = CGPoint(x: x(price),
+                                    y: top + CGFloat((ceiling - own(price)) / (ceiling - floor)) * (bottom - top))
+                if index == 0 { partPath.move(to: point) } else { partPath.addLine(to: point) }
+            }
+            context.drawLayer { layer in
+                layer.clip(to: Path(CGRect(x: left, y: top,
+                                           width: size.width - left - right, height: bottom - top)))
+                layer.stroke(partPath, with: .color(OpineTheme.cta),
+                             style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+            }
+        }
+
         // "Now" marker, in accent.
         if let now, now >= low, now <= high {
             let at = x(now)
@@ -403,10 +461,34 @@ public struct TradeView: View {
         }
     }
 
+    /// What the pointed order does on its own: how much it makes or
+    /// loses per dollar past its strike, and what it costs or pays.
+    private func partHint(_ ready: Prepared) -> some View {
+        Group {
+            if let part = pointedLeg {
+                let side = part.option.type == .call ? "above" : "below"
+                if part.side == .buy {
+                    Text("Makes ")
+                        + Text(dollars(part.amount)).bold().foregroundStyle(OpineTheme.ink)
+                        + Text(" per $1 \(side) \(tryPrice(part.option.strike)). Costs \(dollars(part.amount * part.price)).")
+                } else {
+                    Text("Loses ")
+                        + Text(dollars(part.amount)).bold().foregroundStyle(OpineTheme.ink)
+                        + Text(" per $1 \(side) \(tryPrice(part.option.strike)). Pays you \(dollars(part.amount * part.price)) now.")
+                }
+            } else {
+                Text("Point at an order to see its part.")
+            }
+        }
+        .font(.system(size: 13))
+        .foregroundStyle(OpineTheme.muted)
+    }
+
     /// A small ledger: quiet headings, a hairline between rows, figures
     /// set right so they line up.
     private func ordersView(_ ready: Prepared) -> some View {
         DisclosureGroup {
+            partHint(ready)
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 0) {
                 GridRow {
                     Text("Side")
@@ -440,6 +522,10 @@ public struct TradeView: View {
                             .gridColumnAlignment(.trailing)
                     }
                     .padding(.vertical, 7)
+                    .background(pointed == leg.option.name ? OpineTheme.cta.opacity(0.1) : Color.clear)
+                    .onTapGesture {
+                        pointed = pointed == leg.option.name ? nil : leg.option.name
+                    }
                     GridRow {
                         Rectangle().fill(OpineTheme.line).frame(height: 1)
                             .gridCellColumns(4)

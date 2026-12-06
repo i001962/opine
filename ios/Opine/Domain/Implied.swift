@@ -115,7 +115,14 @@ public func impliedDistribution(_ chain: Chain, keep: [Double]? = nil, shift: Do
         // so both books bound it. If they contradict each other, the
         // out-of-the-money side has the tighter market and decides alone.
         let otm = quotes.filter { $0.type == (strike < forward ? .put : .call) }
-        guard let point = volOf(quotes) ?? volOf(otm.isEmpty ? quotes : otm) else { continue }
+        // The mark is the first positive mark vol `volOf` sees: put the
+        // tighter, out-of-the-money side first, so the choice does not
+        // depend on the order the tickers arrived in. The web takes
+        // whichever side Derive listed first, and the two marks should
+        // agree; when they do not, the OTM side's is the better estimate
+        // — and the choice is the same on every read of the same book.
+        let ordered = otm + quotes.filter { $0.type != (strike < forward ? .put : .call) }
+        guard let point = volOf(ordered) ?? volOf(otm.isEmpty ? ordered : otm) else { continue }
         points.append(Point(strike: strike, iv: point.iv, quoted: point.quoted, bid: point.bid, ask: point.ask))
     }
     guard points.count >= 3 else {

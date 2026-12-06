@@ -246,6 +246,21 @@ public func chanceEitherSide(_ ranges: [RangeBin], _ shares: [Double], _ curve: 
     return (below: formatChance(1 - above), above: formatChance(above))
 }
 
+/// The chance the price ends inside any of these stretches: by the market, and by a person's own curve when they have one.
+/// `mine` answers the share at or above a price under the person's curve, or `open` at an open end — the chart's
+/// `movedShareAtOrAbove` path, which is what reads "You say X% above".
+public func chanceWithin(_ stretches: [ProfitRegion], _ ranges: [RangeBin], _ shares: [Double], _ curve: PriceCurve,
+                         _ mine: ((Double?, Double) -> Double)? = nil) -> (market: String, mine: String?) {
+    func market(_ price: Double?, _ open: Double) -> Double {
+        guard let price else { return open }
+        return smoothShareAtOrAbove(ranges, shares, curve.cdf, price)
+    }
+    func within(_ above: (Double?, Double) -> Double) -> String {
+        formatChance(stretches.reduce(0) { $0 + above($1.from, 1) - above($1.to, 0) })
+    }
+    return (market: within(market), mine: mine.map { within($0) })
+}
+
 /// The price the chart reads as an even chance either way, searched between two prices.
 public func middlePrice(_ ranges: [RangeBin], _ shares: [Double], _ curve: PriceCurve, _ low: Double, _ high: Double) -> Double {
     var low = low
@@ -297,7 +312,9 @@ public struct Plot {
 }
 
 /// What a chart of these shares draws: the price span, a bar per range, the fitted curve, and the tallest of them.
-public func plotOf(_ ranges: [RangeBin], _ shares: [Double]) -> Plot {
+/// `frame` pins the span to the first curve's: a live chart passes the frame of its first curve back in, so the axis
+/// and its labels do not move at all, even on a tick no curve fits.
+public func plotOf(_ ranges: [RangeBin], _ shares: [Double], frame: (low: Double, high: Double)? = nil) -> Plot {
     let edges = rangeEdges(ranges)
     let first = edges[0]
     let last = edges[edges.count - 1]
@@ -313,7 +330,10 @@ public func plotOf(_ ranges: [RangeBin], _ shares: [Double]) -> Plot {
     let step = (last - first) / 20
     let low: Double
     let high: Double
-    if let curve {
+    if let frame {
+        low = frame.low
+        high = frame.high
+    } else if let curve {
         low = max(0, first - reach, floor(min(first, curve.quantile(tailChance)) / step) * step)
         high = min(last + reach, ceil(max(last, curve.quantile(1 - tailChance)) / step) * step)
     } else {

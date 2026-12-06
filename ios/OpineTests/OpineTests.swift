@@ -121,6 +121,32 @@ final class OpineTests: XCTestCase {
             Chain(forward: 1000, spot: 1000, years: 0.1, quotes: flat([900, 1000], 0.6), readAt: 1)))
     }
 
+    func testImpliedDistributionPrefersOutOfTheMoneyMark() throws {
+        // At 900 with the forward at 1000, the put is out of the money.
+        // Its mark vol (0.30) must be the one read, not the call's (0.70)
+        // — and the answer must not depend on which ticker arrived first.
+        // Before the fix, `volOf` took whichever mark it saw first, so
+        // the same book read differently from run to run.
+        func quote(strike: Double, type: OptionType, bidIv: Double, askIv: Double, markIv: Double) -> OptionQuote {
+            OptionQuote(strike: strike, type: type, bidIv: bidIv, askIv: askIv, markIv: markIv,
+                        name: "X-1-\(Int(strike))-\(type.rawValue)")
+        }
+        let put900 = quote(strike: 900, type: .put, bidIv: 0.29, askIv: 0.31, markIv: 0.30)
+        let call900 = quote(strike: 900, type: .call, bidIv: 0.20, askIv: 0.90, markIv: 0.70)
+        let others = [800, 1000, 1100, 1200].flatMap { strike in
+            [OptionType.call, OptionType.put].map { type in
+                quote(strike: Double(strike), type: type, bidIv: 0.59, askIv: 0.61, markIv: 0.60)
+            }
+        }
+        func shares(_ order: [OptionQuote]) throws -> [Double] {
+            try impliedDistribution(Chain(forward: 1000, spot: 1000, years: 0.25, quotes: order, readAt: 1)).shares
+        }
+        let both = [put900, call900] + others
+        let putOnly = [put900] + others
+        XCTAssertEqual(try shares(both), try shares(putOnly))
+        XCTAssertEqual(try shares(both), try shares(both.reversed()))
+    }
+
     // MARK: - Live Derive fixture (ETH, 25 Dec 2026, read 2026-12-04)
 
     func testFixtureParsesForwardSpotAndTime() throws {
@@ -362,6 +388,47 @@ final class OpineTests: XCTestCase {
         XCTAssertEqual(formatChance(0.001), "under 1%")
         XCTAssertEqual(formatChance(0.999), "over 99%")
         XCTAssertEqual(formatChance(0.44), "44%")
+    }
+
+    func testChanceWithinReadsMarketAndMine() throws {
+        // The ETH fixture's bearish reshape, as the harness reads it:
+        // the trade profits below $1,454, which the market gives 24%
+        // and the user's curve 96%.
+        let tickers = try fixtureTickers()
+        let chain = try parseChain(tickers, expiryAt: Date.UTC(2026, 11, 25, 8) / 1000)
+        let implied = try impliedDistribution(chain)
+        let fit = try XCTUnwrap(fitShares(implied.ranges, implied.shares))
+        let market = priceCurve(fit)
+        let mine = priceCurve(reshape(fit, times: 0.85, spread: 0.25))
+        let knots = targetAtStrikes(implied.ranges, market, mine)
+        let prepared = prepare(knots: knots, book: chain.quotes, specs: orderSpecs,
+                               spot: chain.spot, amount: 100 / 1.02, mode: .take)
+        guard let ready = prepared.prepared else {
+            XCTFail("refused: \(prepared.refusal?.rawValue ?? "?")")
+            return
+        }
+        let mineAbove: (Double?, Double) -> Double = { price, open in
+            guard let price else { return open }
+            return movedShareAtOrAbove(implied.ranges, implied.shares, market, mine, price)
+        }
+        let chance = chanceWithin(ready.regions, implied.ranges, implied.shares, market, mineAbove)
+        XCTAssertEqual(chance.market, "24%")
+        XCTAssertEqual(chance.mine, "96%")
+    }
+
+    func testPlotOfFramePinsAxis() throws {
+        let tickers = try fixtureTickers()
+        let chain = try parseChain(tickers, expiryAt: Date.UTC(2026, 11, 25, 8) / 1000)
+        let implied = try impliedDistribution(chain)
+        let first = plotOf(implied.ranges, implied.shares)
+        let edges = rangeEdges(implied.ranges)
+        let narrow = try impliedDistribution(chain, keep: edges, shift: -implied.slack.below)
+        // The narrow book on the same strikes, read through the first
+        // frame, keeps the first axis exactly.
+        let framed = plotOf(narrow.ranges, narrow.shares, frame: (low: first.low, high: first.high))
+        XCTAssertEqual(framed.low, first.low)
+        XCTAssertEqual(framed.high, first.high)
+        XCTAssertFalse(framed.bars.isEmpty)
     }
 
     // MARK: - Derive wire
@@ -626,6 +693,24 @@ final class OpineTests: XCTestCase {
             prepare(knots: [Knot(strike: 1000, value: 0), Knot(strike: 1100, value: 1)],
                     book: wide, specs: orderSpecs, spot: 1000, amount: 500, mode: .take).refusal,
             .unpriced)
+    }
+
+    func testPartOfAddsUpToWholeTrade() {
+        let taken = prepare(knots: bumpKnots, book: orderBook(), specs: orderSpecs,
+                            spot: 1000, amount: 500, mode: .take)
+        guard let taken = taken.prepared else {
+            XCTFail("refused: \(taken.refusal?.rawValue ?? "?")")
+            return
+        }
+        for price in [0.0, 800, 1000, 1200, 5000] {
+            let parts = taken.legs.reduce(0) { $0 + partOf($1)(price) }
+            XCTAssertEqual(parts, taken.pnl(price), accuracy: 1e-9)
+        }
+        // One order's own bend: at its strike the option is worth
+        // nothing, so the order has paid its price and its fee.
+        let leg = taken.legs[0]
+        let signed = (leg.side == .buy ? 1 : -1) * leg.amount
+        XCTAssertEqual(partOf(leg)(leg.option.strike), -signed * leg.price - leg.fee, accuracy: 1e-9)
     }
 
     func testFindsBreakEvenFarPastLastStrike() {

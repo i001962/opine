@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
  * A choice set in the headline's type: the word is a button, and its menu is a list of links in the site's own style.
  * A native select cannot be used here, because the browser draws its menu and gives no say over its size.
  */
-export function Pick({ label, value, options, onPick }: { label: string; value: string; options: { value: string; text: string; href?: string }[]; onPick?: (value: string) => void }) {
+export function Pick({ label, value, options, onPick }: { label: string; value: string; options: { value: string; text: string; /** A quiet second line under the text, in the menu only. */ note?: string; href?: string }[]; onPick?: (value: string) => void }) {
   const root = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)
   const [picked, setPicked] = useState(value)
@@ -24,7 +24,8 @@ export function Pick({ label, value, options, onPick }: { label: string; value: 
     return () => document.removeEventListener('pointerdown', outside)
   }, [open])
   return <span className="pick" ref={root}
-    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false) }}
+    // Safari gives a tapped link no focus, so a blur with nowhere to go may be a tap on an option: the press listener above covers outside presses.
+    onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false) }}
     onKeyDown={event => {
       if (!open) return
       const all = links(), at = all.indexOf(document.activeElement as HTMLElement)
@@ -41,8 +42,8 @@ export function Pick({ label, value, options, onPick }: { label: string; value: 
     {open && <ul className="pick-menu" aria-label={label} data-columns={options.length > 12 ? 'many' : undefined}>
       {options.map(option => <li key={option.value}>
         {option.href
-          ? <Link data-option href={option.href} aria-current={option.value === picked ? 'true' : undefined} onClick={() => choose(option.value)}>{option.text}</Link>
-          : <button data-option type="button" aria-current={option.value === picked ? 'true' : undefined} onClick={() => choose(option.value)}>{option.text}</button>}
+          ? <Link data-option href={option.href} aria-current={option.value === picked ? 'true' : undefined} onClick={() => choose(option.value)}>{option.text}{option.note && <small>{option.note}</small>}</Link>
+          : <button data-option type="button" aria-current={option.value === picked ? 'true' : undefined} onClick={() => choose(option.value)}>{option.text}{option.note && <small>{option.note}</small>}</button>}
       </li>)}
     </ul>}
   </span>

@@ -4,20 +4,21 @@ import { DERIVE_API, parseExpiries, parseSpecs, slim, type Expiry, type Instrume
 /** Server-side reads of Derive's public API. Derive sends no CORS allow-origin, so the browser cannot make these. */
 const API = process.env.DERIVE_API_URL ?? DERIVE_API
 
-// Derive allows 25 public requests per 5 s per IP. This process keeps to 20: a cold cover needs about 35 reads, and the
-// later ones wait their turn instead of failing.
+// Derive allows 25 public requests per 5 s per IP. This process keeps to 24, and reads that refresh something already
+// held take at most 10 of them: a visitor's first read of a page never queues behind the warming of another.
 const sent: number[] = []
-async function turn(): Promise<void> {
+let behind = false
+async function turn(quiet: boolean): Promise<void> {
   for (;;) {
     const now = Date.now()
     while (sent.length && now - sent[0] >= 5_000) sent.shift()
-    if (sent.length < 20) { sent.push(now); return }
+    if (sent.length < (quiet ? 10 : 24)) { sent.push(now); return }
     await new Promise(resolve => setTimeout(resolve, sent[0] + 5_000 - now))
   }
 }
 
 async function post(method: string, params: object): Promise<unknown> {
-  await turn()
+  await turn(behind)
   const response = await fetch(`${API}/public/${method}`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(params),
     cache: 'no-store', signal: AbortSignal.timeout(10_000),
@@ -29,15 +30,30 @@ async function post(method: string, params: object): Promise<unknown> {
   return body.result
 }
 
-// Keys are bounded by listed assets and expiries, and a failed read is not kept.
+// Keys are bounded by listed assets and expiries, and a failed first read is not kept.
 // ponytail: one process's memory; a shared cache if this ever runs on more than one instance.
-const held = new Map<string, { until: number; value: Promise<unknown> }>()
-function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
-  const hit = held.get(key)
-  if (hit && hit.until > Date.now()) return hit.value as Promise<T>
-  const value = load()
-  held.set(key, { until: Date.now() + ttlMs, value })
-  value.catch(() => { if (held.get(key)?.value === value) held.delete(key) })
+const held = new Map<string, { at: number; value: Promise<unknown>; next?: Promise<unknown> }>()
+/**
+ * A read held for `freshMs`. Past that, and until `staleMs`, the held value is still answered at once while one new
+ * read runs behind it: the page never waits on Derive for something it read a moment ago. A refresh that fails leaves
+ * the held value in place until it is too old to show.
+ */
+export function cached<T>(key: string, freshMs: number, staleMs: number, load: () => Promise<T>): Promise<T> {
+  const hit = held.get(key), age = hit ? Date.now() - hit.at : Infinity
+  if (hit && age < freshMs) return hit.value as Promise<T>
+  if (hit && age < staleMs) {
+    if (!hit.next) {
+      // The flag is read as the read is sent, in the same breath: only this refresh is marked.
+      behind = true
+      const next = hit.next = load()
+      behind = false
+      next.then(() => { if (held.get(key) === hit) held.set(key, { at: Date.now(), value: next }) }, () => { if (hit.next === next) hit.next = undefined })
+    }
+    return hit.value as Promise<T>
+  }
+  const value = load(), entry = { at: Date.now(), value }
+  held.set(key, entry)
+  value.catch(() => { if (held.get(key) === entry) held.delete(key) })
   return value
 }
 
@@ -45,7 +61,7 @@ type Currency = { currency: string; spot_price?: string; option?: { universes?: 
 
 /** Every asset with an options market on Derive, largest open interest in dollars first. */
 export function listAssets(): Promise<string[]> {
-  return cached('assets', 5 * 60_000, async () => {
+  return cached('assets', 5 * 60_000, 60 * 60_000, async () => {
     const currencies = await post('get_all_currencies', {}) as Currency[]
     const size = (item: Currency) => (Number(item.spot_price) || 0)
       * (item.option?.universes ?? []).reduce((sum, universe) => sum + (Number(universe.oi?.current_open_interest) || 0), 0)
@@ -56,7 +72,7 @@ export function listAssets(): Promise<string[]> {
 
 /** An asset's option dates and its trading rules, from one read of its instrument list. */
 export function readAsset(asset: string): Promise<{ expiries: Expiry[]; specs: Specs | null }> {
-  return cached(`asset:${asset}`, 5 * 60_000, async () => {
+  return cached(`asset:${asset}`, 5 * 60_000, 60 * 60_000, async () => {
     const instruments: Instrument[] = []
     for (let page = 1; page <= 10; page++) {
       const result = await post('get_all_instruments', { currency: asset, expired: false, instrument_type: 'option', page, page_size: 1000 }) as
@@ -68,8 +84,8 @@ export function readAsset(asset: string): Promise<{ expiries: Expiry[]; specs: S
   })
 }
 
-/** One expiry's option tickers. Briefly held: the browser's socket keeps the page current after the first paint. */
+/** One expiry's option tickers. Up to two minutes old on the first paint: the browser's socket brings the page current within a second. */
 export function readTickers(asset: string, expiry: Expiry): Promise<Tickers> {
-  return cached(`tickers:${asset}:${expiry.date}`, 10_000, async () =>
+  return cached(`tickers:${asset}:${expiry.date}`, 10_000, 120_000, async () =>
     slim((await post('get_tickers', { instrument_type: 'option', currency: asset, expiry_date: expiry.date }) as { tickers: Tickers }).tickers))
 }

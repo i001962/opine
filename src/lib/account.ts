@@ -35,7 +35,7 @@ async function signAction(signer: Signer, subaccountId: number, module: string, 
 }
 
 export { NO_ACCOUNT, TOO_MANY_KEYS, errorCode, errorText } from './errors'
-import { NO_ACCOUNT, errorCode, errorText } from './errors'
+import { NO_ACCOUNT, errorCode, errorText, reasonText } from './errors'
 
 type Loose = { send: (method: string, params: object) => Promise<unknown> }
 const call = <T>(client: DeriveClient, method: string, params: object) => (client as unknown as Loose).send(method, params) as Promise<T>
@@ -226,7 +226,7 @@ export async function ask(client: DeriveClient, subaccountId: number, legs: read
   for (const until = Date.now() + waitMs; Date.now() < until; await new Promise(resolve => setTimeout(resolve, 1_000))) {
     const best = await client.rfq.getBestQuote({ subaccountId, rfqId: rfq.rfq_id, direction: 'buy', legs: asked })
     if (!best.best_quote) continue
-    if (!best.is_valid) { await withdraw(client, subaccountId, rfq.rfq_id); return { refused: best.invalid_reason ?? 'Derive would not accept this trade.' } }
+    if (!best.is_valid) { await withdraw(client, subaccountId, rfq.rfq_id); return { refused: reasonText(best.invalid_reason) } }
     const cost = Number(best.estimated_total_cost), fee = Number(best.estimated_fee)
     if (ceiling !== undefined && !(cost + fee <= ceiling)) continue
     // The fee the signature allows is held inside the ceiling too: Derive's suggested allowance is looser than its estimate.

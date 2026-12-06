@@ -10,7 +10,11 @@ import SwiftUI
 /// hint "Drag the dot". Grabbing the dot shapes at once — no 180 ms
 /// hold, because the dot itself is the affordance. A drag that starts
 /// anywhere else on the chart still needs the hold, so a quick drag
-/// only probes and a swipe still scrolls.
+/// only probes and a swipe still scrolls. Three anchors sit on the
+/// curve — each tail and the middle — and a tap on one shows a handle
+/// through it: pull an end longer or shorter, or turn it, to lean or
+/// stretch the curve that way. The dot-drag stays exactly as it is;
+/// the anchors are an additional way in, not a replacement.
 public struct DistributionChartView: View {
     public let ranges: [RangeBin]
     public let shares: [Double]
@@ -18,10 +22,17 @@ public struct DistributionChartView: View {
     public let band: ([Double], [Double])?
     /// The price now.
     public let now: Double?
-    /// The probe price under the finger. Local state, not a binding:
-    /// a probe change used to invalidate MarketView, re-rendering the
-    /// whole screen per gesture event. Nothing outside the chart reads it.
-    @State private var probe: Double?
+    /// The probe price under the finger, shared with the P&L chart
+    /// through the view model: one line, read and moved by both.
+    public let probe: Double?
+    /// Move the shared probe line.
+    public let onProbe: (Double?) -> Void
+    /// The chart's price span, fixed by the first curve over these
+    /// strikes, passed back in so the axis and labels do not move on
+    /// live ticks.
+    public let frame: (low: Double, high: Double)?
+    /// Where the prepared trade ends in profit, for the breakeven marks.
+    public let regions: [ProfitRegion]?
     /// The user's curve, once they have drawn one.
     public let mine: Coefficients?
     /// The market curve fitted through the shares.
@@ -57,6 +68,47 @@ public struct DistributionChartView: View {
         case right
     }
 
+    /// The three places a curve is held by: each tail and the middle.
+    /// A tap picks one, and a handle appears through it.
+    private enum Anchor: String, Sendable {
+        case left
+        case body
+        case right
+    }
+
+    /// One anchor's place on the drawing: its price, its screen point,
+    /// and the line's direction there, for a tail's handle to lie along.
+    private struct AnchorPoint {
+        let anchor: Anchor
+        let price: Double
+        let point: CGPoint
+        let slope: CGFloat
+    }
+
+    /// The picked anchor and its handle: the vector, in the drawing's
+    /// points, from the anchor to the handle's outer end.
+    private struct PickedHandle {
+        let anchor: Anchor
+        var dx: CGFloat
+        var dy: CGFloat
+        /// While an end is pulled: where the hand is, so that end stays
+        /// under it as the curve moves.
+        var tip: CGPoint?
+        var inner: Bool
+    }
+
+    /// A handle pull in progress: the shape it started from, the
+    /// anchor, its screen point, and the vector the hand started from.
+    private struct Handling {
+        let from: Coefficients
+        let anchor: Anchor
+        let ax: CGFloat
+        let ay: CGFloat
+        let v0x: CGFloat
+        let v0y: CGFloat
+        let inner: Bool
+    }
+
     private struct DragStart {
         var x: CGFloat
         var y: CGFloat
@@ -68,12 +120,18 @@ public struct DistributionChartView: View {
         /// True when the drag began on the handle: it shapes at once,
         /// with no hold, and the dot follows the finger.
         let handle: Bool
+        /// The anchor the press landed on, if any.
+        let on: Anchor?
     }
 
     @State private var dragStart: DragStart?
     @State private var armed = false
     @State private var holdTask: Task<Void, Never>?
     @State private var pinchFrom: Coefficients?
+    /// The picked anchor and its handle, if any.
+    @State private var picked: PickedHandle?
+    /// A handle pull in progress, if any.
+    @State private var handling: Handling?
     /// The curve in flight: while a drag is running, the shape lives
     /// here, in the chart's own state — not in the view model. A drag
     /// event then redraws only this chart; the paper, the facts, the
@@ -96,15 +154,20 @@ public struct DistributionChartView: View {
                 now: Double? = nil,
                 mine: Coefficients? = nil, marketFit: Coefficients? = nil,
                 after: [Double]? = nil,
+                probe: Double? = nil, onProbe: @escaping (Double?) -> Void = { _ in },
+                frame: (low: Double, high: Double)? = nil,
+                regions: [ProfitRegion]? = nil,
                 onMine: @escaping (Coefficients?) -> Void = { _ in },
                 onShapingChanged: @escaping (Bool) -> Void = { _ in }) {
         self.ranges = ranges; self.shares = shares; self.band = band
         self.now = now
         self.mine = mine; self.marketFit = marketFit; self.after = after
+        self.probe = probe; self.onProbe = onProbe
+        self.frame = frame; self.regions = regions
         self.onMine = onMine; self.onShapingChanged = onShapingChanged
     }
 
-    private var plot: Plot { plotOf(ranges, shares) }
+    private var plot: Plot { plotOf(ranges, shares, frame: frame) }
 
     /// The chart's y-scale: the market's peak, or the band's highest
     /// density where that is taller — the web's peak, minus the user's
@@ -117,18 +180,157 @@ public struct DistributionChartView: View {
     /// global peak(_:times:) curve sharpener from Ranges.swift
     /// wherever this view calls it.
     private var chartPeak: Double {
-        marketPeakWithBand(ranges: ranges, shares: shares, band: band)
+        marketPeakWithBand(ranges: ranges, shares: shares, band: band, frame: frame)
     }
 
     /// The price at the market curve's peak — where the handle rests
-    /// before any shaping.
+    /// before any shaping. Read between the density steps, from the
+    /// tallest step and the two beside it, so the dot glides instead of
+    /// jumping a whole step at a time.
     private var marketPeakPrice: Double {
-        guard let line = plot.line,
-              let peak = line.max(by: { $0.density < $1.density }) else {
+        guard let line = plot.line, !line.isEmpty else {
             return plot.curve.map { middlePrice(ranges, shares, $0, plot.low, plot.high) }
                 ?? (plot.low + plot.high) / 2
         }
-        return (peak.lower + peak.upper) / 2
+        return summit(of: line)
+    }
+
+    /// The peak of a density line, read between steps: the tallest
+    /// step's midpoint, moved toward the taller neighbour by the
+    /// parabola through the three densities around it.
+    private func summit(of line: [(lower: Double, upper: Double, density: Double)]) -> Double {
+        let topAt = line.enumerated().max(by: { $0.element.density < $1.element.density })!.offset
+        let a = line[max(0, topAt - 1)].density
+        let b = line[topAt].density
+        let c = line[min(line.count - 1, topAt + 1)].density
+        let wide = line[topAt].upper - line[topAt].lower
+        let bend = a - 2 * b + c
+        let midpoint = (line[topAt].lower + line[topAt].upper) / 2
+        guard bend < 0 else { return midpoint }
+        return midpoint + max(-0.5, min(0.5, (a - c) / (2 * bend))) * wide
+    }
+
+    /// Anchors sit on the line the hand shapes: the person's own once
+    /// drawn, the market's until then. The tails sit at the 10% and 90%
+    /// prices, the body at the peak — read between steps, so it glides.
+    private func anchors(width: CGFloat, height: CGFloat) -> [Anchor: AnchorPoint]? {
+        guard let shape = activeMine ?? marketFit else { return nil }
+        let curve = priceCurve(shape)
+        let line = densityLine(curve, low: plot.low, high: plot.high)
+        guard !line.isEmpty else { return nil }
+        func on(_ anchor: Anchor, _ price: Double) -> AnchorPoint {
+            let index = max(0, line.firstIndex(where: { $0.upper >= price }) ?? line.count - 1)
+            let here = line[index]
+            let next = line[min(line.count - 1, index + 3)]
+            let before = line[max(0, index - 3)]
+            // The line's direction here on screen, for a tail's handle to lie along.
+            let slope = atan2(
+                point(price: next.upper, density: min(next.density, chartPeak), width: width, height: height).y
+                    - point(price: before.lower, density: min(before.density, chartPeak), width: width, height: height).y,
+                point(price: next.upper, density: next.density, width: width, height: height).x
+                    - point(price: before.lower, density: before.density, width: width, height: height).x)
+            return AnchorPoint(anchor: anchor, price: price,
+                               point: point(price: price, density: min(here.density, chartPeak), width: width, height: height),
+                               slope: slope)
+        }
+        let clamped = { (price: Double) in min(max(price, plot.low), plot.high) }
+        let placed = on(.body, summit(of: line))
+        let body = AnchorPoint(anchor: .body, price: placed.price,
+                               point: CGPoint(x: point(price: placed.price, density: 0, width: width, height: height).x,
+                                              y: placed.point.y),
+                               slope: 0)
+        return [
+            .left: on(.left, clamped(curve.quantile(0.1))),
+            .body: body,
+            .right: on(.right, clamped(curve.quantile(0.9))),
+        ]
+    }
+
+    /// The anchor a press landed on, if it landed within 28 points of one.
+    private func anchorNear(_ location: CGPoint, width: CGFloat, height: CGFloat) -> Anchor? {
+        guard let anchors = anchors(width: width, height: height) else { return nil }
+        let nearest = anchors.values.min(by: {
+            hypot($0.point.x - location.x, $0.point.y - location.y)
+                < hypot($1.point.x - location.x, $1.point.y - location.y)
+        })
+        guard let nearest,
+              hypot(nearest.point.x - location.x, nearest.point.y - location.y) <= 28 else { return nil }
+        return nearest.anchor
+    }
+
+    /// The handle's two ends, from the picked anchor and its stored
+    /// vector — or from the hand, while an end is pulled.
+    private func handleEnds(width: CGFloat, height: CGFloat) -> (anchor: AnchorPoint, ends: [CGPoint])? {
+        guard let picked, let anchor = anchors(width: width, height: height)?[picked.anchor] else { return nil }
+        let reach: (dx: CGFloat, dy: CGFloat)
+        if let tip = picked.tip {
+            let sign: CGFloat = picked.inner ? -1 : 1
+            reach = ((tip.x - anchor.point.x) * sign, (tip.y - anchor.point.y) * sign)
+        } else {
+            reach = (picked.dx, picked.dy)
+        }
+        return (anchor, [
+            CGPoint(x: anchor.point.x + reach.dx, y: anchor.point.y + reach.dy),
+            CGPoint(x: anchor.point.x - reach.dx, y: anchor.point.y - reach.dy),
+        ])
+    }
+
+    /// Letting go of an anchor, tapped or dragged, shows its handle
+    /// where the anchor now is. Letting go anywhere else puts it away.
+    private func tapAnchor(_ anchor: Anchor?, width: CGFloat, height: CGFloat) {
+        guard let anchor, let anchors = anchors(width: width, height: height),
+              let placed = anchors[anchor] else {
+            picked = nil
+            return
+        }
+        // A long handle is a long lever: the same move of the hand turns it less.
+        let reach: CGFloat = anchor == .body ? 96 : 68
+        let out: CGFloat = anchor == .left ? -1 : 1
+        picked = PickedHandle(anchor: anchor,
+                              dx: cos(placed.slope) * reach * out,
+                              dy: sin(placed.slope) * reach * out,
+                              tip: nil, inner: false)
+    }
+
+    /// Pulling a handle's end. Longer or shorter: the middle flatter or
+    /// sharper, a tail reaching further or pulled in. Turned: the middle
+    /// leans toward the raised end, a tail draws the centre toward itself.
+    private func pullHandle(_ location: CGPoint) {
+        guard let grab = handling else { return }
+        let v = (dx: location.x - grab.ax, dy: location.y - grab.ay)
+        let long = hypot(v.dx, v.dy)
+        guard long >= 24 else { return }
+        let v0Long = hypot(grab.v0x, grab.v0y)
+        guard v0Long > 0 else { return }
+        let ratio = min(4, max(0.25, long / v0Long))
+        var turn = atan2(-v.dy, v.dx) - atan2(-grab.v0y, grab.v0x)
+        turn = max(-1.2, min(1.2, atan2(sin(turn), cos(turn))))
+        var next: Coefficients?
+        if grab.anchor == .body {
+            // The peak moves toward the raised end: the tail behind it
+            // stretches out, and the median stays put. A lean that would
+            // not be a valid curve is not drawn: the curve waits where it
+            // was, it never drops the lean and hops back.
+            next = lean(sharpened(grab.from, times: pow(ratio, -0.2)),
+                        side: turn >= 0 ? "left" : "right",
+                        times: exp(-0.12 * turn))
+        } else {
+            let out: Double = grab.anchor == .right ? 1 : -1
+            let side = grab.anchor == .right ? "right" : "left"
+            let pulled = lean(grab.from, side: side, times: pow(ratio, 0.03 * out))
+            next = pulled.flatMap { tilt($0, side: side, times: max(0.5, 1 + out * turn * 0.03)) }
+            // A tail pull never narrows the curve past a third of the
+            // market's width.
+            if let candidate = next, let fit = marketFit,
+               candidate[1] < Self.narrowest * fit[1] && candidate[1] < grab.from[1] {
+                next = nil
+            }
+        }
+        if let next { dragMine = next }
+        // The handle is drawn as long as it was pulled, within reason, so its end stays near the hand.
+        let shown = min(190, max(48, long)) / long * (grab.inner ? -1 : 1)
+        picked = PickedHandle(anchor: grab.anchor, dx: v.dx * shown, dy: v.dy * shown,
+                              tip: location, inner: grab.inner)
     }
 
     /// The density of a curve at a price, from its density line.
@@ -171,6 +373,7 @@ public struct DistributionChartView: View {
                 let key = StaticKey(ranges: ranges, shares: shares,
                                     bandLow: band?.0, bandHigh: band?.1,
                                     now: now, after: after,
+                                    frameLow: frame?.low, frameHigh: frame?.high,
                                     width: size.width, height: size.height)
                 ZStack {
                     if let staticImage {
@@ -312,11 +515,35 @@ public struct DistributionChartView: View {
     /// other drag must rest 180 ms before it shapes the curve, so a
     /// quick drag only probes and a swipe still scrolls. Once the hold
     /// registers, the chart outlines itself and the drag shapes the
-    /// curve from where it leaves the dead zone.
+    /// curve from where it leaves the dead zone. A tap on one of the
+    /// three anchors shows its handle; a tap anywhere else puts the
+    /// handle away. Grabbing a handle's knob pulls that end.
     private func dragGesture(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
+                // A handle pull owns the gesture until the hand lifts.
+                if handling != nil {
+                    pullHandle(value.location)
+                    return
+                }
                 if dragStart == nil {
+                    // A handle's knob, grabbed first: the handle is the
+                    // affordance, so it shapes at once, with no hold.
+                    if let ends = handleEnds(width: width, height: Self.chartHeight),
+                       let picked, let shape = activeMine ?? marketFit {
+                        for (index, end) in ends.ends.enumerated()
+                            where hypot(value.location.x - end.x, value.location.y - end.y) <= 20 {
+                            let inner = index == 1
+                            handling = Handling(
+                                from: shape, anchor: ends.anchor.anchor,
+                                ax: ends.anchor.point.x, ay: ends.anchor.point.y,
+                                v0x: inner ? -picked.dx : picked.dx,
+                                v0y: inner ? -picked.dy : picked.dy,
+                                inner: inner)
+                            onShapingChanged(true)
+                            return
+                        }
+                    }
                     let at = price(at: value.location.x, width: width)
                     // The handle: a visible dot on the curve. Grabbing
                     // it shapes at once — no hold, because the dot
@@ -331,22 +558,24 @@ public struct DistributionChartView: View {
                         dragStart = DragStart(
                             x: value.location.x, y: value.location.y, from: shape,
                             median: curve.quantile(0.5), grab: grab, at: grabbed,
-                            moved: false, handle: true)
-                        probe = grabbed
+                            moved: false, handle: true,
+                            on: anchorNear(value.location, width: width, height: Self.chartHeight))
+                        onProbe(grabbed)
                         armed = true
                         onShapingChanged(true)
                         return
                     }
                     guard let shape = activeMine ?? marketFit else {
-                        probe = at
+                        onProbe(at)
                         return
                     }
                     let curve = priceCurve(shape)
                     let grab: Grab = curve.cdf(at) < 0.2 ? .left : curve.cdf(at) > 0.8 ? .right : .body
                     dragStart = DragStart(
                         x: value.location.x, y: value.location.y, from: shape,
-                        median: curve.quantile(0.5), grab: grab, at: at, moved: false, handle: false)
-                    probe = at
+                        median: curve.quantile(0.5), grab: grab, at: at, moved: false, handle: false,
+                        on: anchorNear(value.location, width: width, height: Self.chartHeight))
+                    onProbe(at)
                     holdTask = Task { @MainActor in
                         try? await Task.sleep(nanoseconds: Self.holdMs * 1_000_000)
                         guard !Task.isCancelled, dragStart != nil else { return }
@@ -374,6 +603,8 @@ public struct DistributionChartView: View {
                     start.y = value.location.y
                     start.moved = true
                     dragStart = start
+                    // The handle steps aside while the line itself is dragged.
+                    picked = nil
                     return
                 }
                 dragStart = start
@@ -382,6 +613,23 @@ public struct DistributionChartView: View {
             .onEnded { _ in
                 holdTask?.cancel()
                 holdTask = nil
+                // Letting go of a handle's end keeps the handle where the
+                // anchor now is, and commits the shape in flight.
+                if handling != nil {
+                    handling = nil
+                    if let picked {
+                        self.picked = PickedHandle(anchor: picked.anchor, dx: picked.dx, dy: picked.dy,
+                                                   tip: nil, inner: false)
+                    }
+                    if let committed = dragMine {
+                        dragMine = nil
+                        onMine(committed)
+                    }
+                    onShapingChanged(false)
+                    return
+                }
+                let tappedAnchor = dragStart?.on
+                let wasTap = dragStart?.moved == false
                 dragStart = nil
                 // The drag is over: commit the shape in flight to the
                 // view model exactly once, so the trade is prepared
@@ -394,6 +642,15 @@ public struct DistributionChartView: View {
                     armed = false
                     onShapingChanged(false)
                 }
+                // The finger lifts: the probe line goes away, the
+                // breakeven marks come back, and the reading returns to
+                // the market's middle price.
+                onProbe(nil)
+                // A tap on an anchor shows its handle; a tap anywhere
+                // else puts the handle away.
+                if wasTap {
+                    tapAnchor(tappedAnchor, width: width, height: Self.chartHeight)
+                }
             }
     }
 
@@ -405,7 +662,7 @@ public struct DistributionChartView: View {
         guard plotWidth > 0, span > 0 else { return }
         // The readout and the handle follow the finger while shaping.
         let fingerPrice = price(at: value.location.x, width: width)
-        probe = fingerPrice
+        onProbe(fingerPrice)
         if start.handle {
             handlePrice = fingerPrice
         }
@@ -457,17 +714,21 @@ public struct DistributionChartView: View {
     /// clamped to a fifth as tall in the middle to five times as tall.
     /// The web does this with a pinch held upright; on touch the pinch
     /// below narrows and widens, and these buttons sharpen and flatten.
-    private func sharpenShape(from: Coefficients, times: Double) {
+    /// A handle pull sharpens through here too.
+    private func sharpened(_ from: Coefficients, times: Double) -> Coefficients {
         guard let fit = marketFit else {
-            onMine(peak(from, times: times))
-            return
+            return peak(from, times: times)
         }
         let tall = middleSlope(fit) / middleSlope(from)
         guard tall.isFinite, tall != 0 else {
-            onMine(peak(from, times: times))
-            return
+            return peak(from, times: times)
         }
-        onMine(peak(from, times: min(Self.tallest / tall, max(Self.shortest / tall, times))))
+        return peak(from, times: min(Self.tallest / tall, max(Self.shortest / tall, times)))
+    }
+
+    /// Sharpen or flatten the curve around the same three prices.
+    private func sharpenShape(from: Coefficients, times: Double) {
+        onMine(sharpened(from, times: times))
     }
 
     /// A pinch narrows or widens the curve. The web reads the fingers'
@@ -496,11 +757,12 @@ public struct DistributionChartView: View {
 
     // MARK: - Drawing
 
-    /// What moves with the finger: the user's curve, the probe line and
-    /// the handle dot. This is the only Canvas that redraws per gesture
-    /// event, and it draws only these three things, on the same scale
-    /// as the static layer. Everything else lives in the pre-rendered
-    /// image (see renderStatic).
+    /// What moves with the finger: the user's curve, the anchors and
+    /// their handle, the breakeven marks, the probe line and the handle
+    /// dot. This is the only Canvas that redraws per gesture event, and
+    /// it draws only these things, on the same scale as the static
+    /// layer. Everything else lives in the pre-rendered image (see
+    /// renderStatic).
     private func drawLive(context: inout GraphicsContext, size: CGSize) {
         let left: CGFloat = 8
         let right: CGFloat = 8
@@ -529,6 +791,47 @@ public struct DistributionChartView: View {
             context.stroke(path, with: .color(OpineTheme.blue), lineWidth: 2.8)
         }
 
+        // Anchors: the three places the curve is held by. Paper-filled
+        // with a blue ring, solid blue once picked — as the web draws them.
+        if let anchors = anchors(width: size.width, height: size.height) {
+            for anchor in anchors.values {
+                let isPicked = picked?.anchor == anchor.anchor
+                let circle = Path(ellipseIn: CGRect(x: anchor.point.x - 5, y: anchor.point.y - 5, width: 10, height: 10))
+                context.fill(circle, with: .color((isPicked ? OpineTheme.blue : OpineTheme.surface)
+                    .opacity(isPicked ? 1 : 0.55)))
+                context.stroke(circle, with: .color(OpineTheme.blue.opacity(isPicked ? 1 : 0.55)), lineWidth: 2)
+            }
+        }
+
+        // The handle: a blue line through the picked anchor, with a knob
+        // at each end.
+        if let ends = handleEnds(width: size.width, height: size.height) {
+            var line = Path()
+            line.move(to: ends.ends[0])
+            line.addLine(to: ends.ends[1])
+            context.stroke(line, with: .color(OpineTheme.blue), lineWidth: 1.4)
+            for end in ends.ends {
+                let knob = Path(ellipseIn: CGRect(x: end.x - 6, y: end.y - 6, width: 12, height: 12))
+                context.fill(knob, with: .color(OpineTheme.blue))
+            }
+        }
+
+        // Breakeven prices: dashed green verticals at the profit
+        // regions' boundaries, while no probe is active and a trade is
+        // prepared.
+        if probe == nil, let regions {
+            for region in regions {
+                for boundary in [region.from, region.to] {
+                    guard let boundary, boundary > plot.low, boundary < plot.high else { continue }
+                    var mark = Path()
+                    mark.move(to: CGPoint(x: x(boundary), y: axisY))
+                    mark.addLine(to: CGPoint(x: x(boundary), y: top))
+                    context.stroke(mark, with: .color(OpineTheme.win.opacity(0.8)),
+                                   style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                }
+            }
+        }
+
         // Probe line, ink at half strength.
         if let probe, probe >= plot.low, probe <= plot.high {
             let at = x(probe)
@@ -555,7 +858,8 @@ public struct DistributionChartView: View {
     private func renderStatic(size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
         let content = StaticChartCanvas(
-            ranges: ranges, shares: shares, band: band, now: now, after: after
+            ranges: ranges, shares: shares, band: band, now: now, after: after,
+            frame: frame
         ).frame(width: size.width, height: size.height)
         let renderer = ImageRenderer(content: content)
         renderer.scale = displayScale
@@ -576,6 +880,8 @@ private struct StaticKey: Equatable, Sendable {
     var bandHigh: [Double]?
     var now: Double?
     var after: [Double]?
+    var frameLow: Double?
+    var frameHigh: Double?
     var width: CGFloat
     var height: CGFloat
 }
@@ -588,11 +894,13 @@ private struct StaticChartCanvas: View {
     let band: ([Double], [Double])?
     let now: Double?
     let after: [Double]?
+    let frame: (low: Double, high: Double)?
 
     var body: some View {
         Canvas { context, size in
             drawStaticChart(context: &context, size: size,
-                            ranges: ranges, shares: shares, band: band, now: now, after: after)
+                            ranges: ranges, shares: shares, band: band, now: now, after: after,
+                            frame: frame)
         }
     }
 }
@@ -600,8 +908,9 @@ private struct StaticChartCanvas: View {
 /// The chart's y-scale from the market picture alone: the market's
 /// peak, or the band's highest density where that is taller. The
 /// user's curve is not part of it — its peak moves with the finger.
-private func marketPeakWithBand(ranges: [RangeBin], shares: [Double], band: ([Double], [Double])?) -> Double {
-    let plot = plotOf(ranges, shares)
+private func marketPeakWithBand(ranges: [RangeBin], shares: [Double], band: ([Double], [Double])?,
+                                frame: (low: Double, high: Double)? = nil) -> Double {
+    let plot = plotOf(ranges, shares, frame: frame)
     var peak = plot.marketPeak
     if let band {
         for bar in plot.bars where !bar.tail {
@@ -620,9 +929,10 @@ private func marketPeakWithBand(ranges: [RangeBin], shares: [Double], band: ([Do
 /// into an image (see renderStatic); never per gesture event.
 private func drawStaticChart(context: inout GraphicsContext, size: CGSize,
                              ranges: [RangeBin], shares: [Double],
-                             band: ([Double], [Double])?, now: Double?, after: [Double]?) {
-    let plot = plotOf(ranges, shares)
-    let peak = marketPeakWithBand(ranges: ranges, shares: shares, band: band)
+                             band: ([Double], [Double])?, now: Double?, after: [Double]?,
+                             frame: (low: Double, high: Double)? = nil) {
+    let plot = plotOf(ranges, shares, frame: frame)
+    let peak = marketPeakWithBand(ranges: ranges, shares: shares, band: band, frame: frame)
     let left: CGFloat = 8
     let right: CGFloat = 8
     let top: CGFloat = 24

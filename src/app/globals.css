@@ -28,7 +28,7 @@ p { margin-bottom: 14px; }
 .skip-link:focus { top: 10px; background: var(--surface); padding: 8px; z-index: 100; }
 
 .site-header, main, footer { width: calc(100% - clamp(32px, 6vw, 112px)); margin-inline: auto; }
-.site-header { display: flex; justify-content: space-between; align-items: center; min-height: 88px; border-bottom: 1px solid #d9a774; gap: 20px; }
+.site-header { display: flex; justify-content: space-between; align-items: center; min-height: 88px; gap: 20px; }
 .wordmark { font: 700 24px/1 var(--serif); text-decoration: none; letter-spacing: -.01em; }
 .wordmark span { margin-right: .15em; }
 main { padding-block: 42px 64px; min-height: calc(100vh - 170px); }
@@ -38,7 +38,7 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
    links (see Pick in Market.tsx). */
 .pick { position: relative; display: inline-block; white-space: nowrap; }
 /* A hair of room after a headline's choice, so the question mark does not crowd the underlined word. */
-:is(h1, h2) .pick { margin-right: .1em; }
+:is(h1, h2) :is(.pick, .ghost-pick) { margin-right: .1em; }
 .pick > button { font: inherit; letter-spacing: inherit; color: inherit; margin: 0; cursor: pointer; border: 0; border-bottom: 2px dotted var(--muted);
   padding: 0; background: none; }
 .pick > button:hover, .pick > button[aria-expanded="true"] { border-bottom-color: var(--accent); }
@@ -50,6 +50,7 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 @media (max-width: 520px) { .pick-menu[data-columns="many"] { grid-template-columns: repeat(2, auto); } }
 .pick-menu button { width: 100%; text-align: left; font: inherit; border: 0; background: none; cursor: pointer; }
 .pick-menu :is(a, button) { display: block; padding: 9px 14px; color: var(--ink); text-decoration: none; }
+.pick-menu small { display: block; margin-top: 2px; font-size: .8em; opacity: .6; }
 .pick-menu :is(a, button):hover, .pick-menu :is(a, button):focus-visible { background: var(--sunk); outline: none; }
 .pick-menu :is(a, button):focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 .pick-menu :is(a, button)[aria-current] { background: var(--ink); color: var(--surface); }
@@ -58,6 +59,14 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 @media (min-width: 1000px) { .market:has(.chart-layout[data-side]) { max-width: none; } }
 /* The status line sits directly under the question. */
 .facts { font-size: 14px; margin: -10px 0 22px; color: var(--muted); }
+/* Wide: Hide sits on the headline's baseline, over the right edge of the chart, where the chart's own notes end. */
+@media (min-width: 1000px) {
+  main > h1 .hide-chart { position: absolute; right: calc(252px + 28px); bottom: calc(clamp(26px, 3.6vw, 52px) * .28 - 5px); margin: 0; transition: right .5s cubic-bezier(.2, .7, .2, 1); }
+  main:has(.chart-layout[data-open]) > h1 .hide-chart { right: calc(clamp(368px, 34%, 468px) + 28px); }
+}
+/* A quiet word after the headline: folds the chart away, leaving the asset's dates. */
+.hide-chart { padding: 0; border: 0; background: none; cursor: pointer; margin-left: 14px; font: 400 14px/1 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: 0; white-space: nowrap; color: var(--muted); text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: color-mix(in srgb, var(--muted) 50%, transparent); text-underline-offset: 3px; }
+.hide-chart:hover { color: var(--accent); }
 .facts strong { color: var(--ink); font-weight: 650; }
 .method { font-size: 13px; color: var(--muted); margin-top: 8px; }
 .method summary { cursor: pointer; width: fit-content; padding-block: 6px; }
@@ -73,7 +82,13 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .chart:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .chart:focus:not(:focus-visible) { outline: none; }
 .chart text { font-family: inherit; font-size: 12px; fill: var(--muted); }
-.chart-frame { position: relative; }
+.chart-frame { position: relative; max-height: 900px; transition: max-height .5s ease, opacity .35s ease; }
+/* Hidden: the chart eases shut and the side panel goes, leaving the dates under it with none marked. */
+[data-hidden] .chart-frame { max-height: 0; opacity: 0; overflow: hidden; pointer-events: none; }
+.chart-layout[data-side][data-hidden][data-hidden] { grid-template-columns: minmax(0, 1fr) 0px; gap: 0; }
+[data-hidden] .chart-side, [data-hidden] .other-dates .cover-date { display: none; }
+[data-hidden] .other-dates { margin-top: 0; }
+[data-hidden] .cover-card[aria-current]:not(:hover) { border-color: var(--line); background: color-mix(in srgb, var(--sunk) 45%, transparent); }
 .chart-axis { stroke: #b98a5a; }
 .chart-crowd-bar { stroke: none; }
 /* The tails beyond the listed strikes: the same dots, fainter, inside a dashed outline. */
@@ -82,6 +97,13 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .chart polygon:focus-visible { stroke: var(--ink); stroke-width: 2; }
 .chart-crowd-curve { stroke: var(--cta); stroke-width: 2.2; fill: none; }
 .chart-mine-curve { stroke: var(--blue); stroke-width: 2.8; fill: none; }
+/* Where the curve is held by, and the handle through the one picked. */
+.chart-anchor { fill: var(--surface); stroke: var(--blue); stroke-width: 2; opacity: .55; transition: opacity .2s ease; }
+.chart:hover .chart-anchor, .chart-anchor[data-picked] { opacity: 1; }
+.chart-anchor[data-picked] { fill: var(--blue); }
+.chart-handle line { stroke: var(--blue); stroke-width: 1.4; }
+.chart-knob { fill: var(--blue); }
+.chart-knob-reach { fill: transparent; cursor: move; touch-action: none; }
 .chart[data-editing] { cursor: grab; -webkit-touch-callout: none; }
 .chart[data-held] { outline: 2px solid var(--blue); outline-offset: 4px; }
 .touch-only { display: none; }
@@ -90,9 +112,8 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 /* How far each bar could stand inside the book's bids and asks. */
 .chart-band { fill: var(--ink); fill-opacity: .2; }
 .chart-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-block: 4px 14px; font-size: 14px; }
-/* Undoing a drawn shape is a quiet word beside its legend entry, not a button competing with the chart. */
-/* Reset sits at the far end of the legend, under the chart's right edge. */
-.distribution-reset { margin: 0 0 0 auto; padding: 6px 0; border: 0; background: none; font: inherit; color: var(--ink); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+/* Undoing a drawn shape is a quiet word beside the prompt to draw, not a button competing with the chart. */
+.distribution-reset { margin: 0 0 0 10px; padding: 6px 0; border: 0; background: none; font: inherit; color: var(--ink); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
 .distribution-reset:hover { color: var(--accent); }
 .distribution-reset:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .chart-tools .hint { margin: 0; }
@@ -102,9 +123,13 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .chart-side::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 7px;
   background: radial-gradient(circle, #b9773fcc 1.3px, transparent 1.8px) 0 0 / 7px 7px; }
 @media (min-width: 1000px) {
-  .chart-layout[data-side] { display: grid; grid-template-columns: minmax(0, 1fr) clamp(368px, 34%, 468px); gap: 28px; align-items: start; }
+  .chart-layout[data-side] { display: grid; grid-template-columns: minmax(0, 1fr) 252px; gap: 28px; align-items: start; transition: grid-template-columns .5s cubic-bezier(.2, .7, .2, 1); }
+  .chart-layout[data-side][data-open] { grid-template-columns: minmax(0, 1fr) clamp(368px, 34%, 468px); }
+  .chart-layout[data-side] .trade { animation: arrive .6s ease .15s both; }
   /* Wide: the same dots run down between the two, as tall as the taller of them. */
-  .chart-layout[data-side] .chart-side { align-self: stretch; margin-top: 0; padding: 0 0 0 28px; }
+  .chart-layout[data-side] { row-gap: 0; }
+  .chart-layout[data-side] .chart-side { grid-column: 2; grid-row: 1 / span 2; align-self: stretch; margin-top: 0; padding: 0 0 0 28px; }
+  .chart-layout[data-side] .chart-more { grid-column: 1; grid-row: 2; min-width: 0; }
   .chart-layout[data-side] .chart-side::before { right: auto; bottom: 0; width: 7px; height: auto; }
   .chart-layout[data-side] .trade { margin-top: 0; }
   .chart-layout[data-side] .trade-view { max-width: none; }
@@ -168,6 +193,12 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 .trade-probe line { stroke: var(--ink); stroke-opacity: .45; } .trade-probe circle { fill: var(--blue); stroke: var(--surface); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .trade-where .profit { color: var(--win); } .trade-where .loss { color: var(--lose); }
 .trade-line { fill: none; stroke: var(--blue); stroke-width: 2.4; stroke-linejoin: round; }
+.trade-part { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 5; }
+.trade-orders .hint { margin: 2px 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trade-orders .trade-sum { margin: 10px 0 0; white-space: normal; }
+.trade-orders .hint b { color: var(--ink); font-weight: 650; }
+.trade-orders tbody tr { cursor: default; outline: none; }
+.trade-orders tbody tr:is(:hover, [aria-current]) { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .trade-orders { font-size: 14px; margin-block: 8px 14px; }
 .trade-orders summary { cursor: pointer; width: fit-content; padding-block: 6px; }
 /* A small ledger: quiet headings, a hairline between rows, figures set right so they line up. */
@@ -199,7 +230,7 @@ footer { display: flex; gap: 24px; border-top: 1px solid var(--line); padding-bl
 
 /* The cover: the title, the tagline, then every asset's odds for one date, three to a row. */
 /* The cover's own title stands in for the wordmark; the header keeps its links. */
-body:has(.cover) .site-header { border-bottom: 0; min-height: 56px; }
+body:has(.cover) .site-header { min-height: 56px; }
 body:has(.cover) .wordmark { visibility: hidden; }
 body:has(.cover) main { padding-top: 0; }
 /* The pine stands beside the title and the line under it, as tall as the two together. */
@@ -215,6 +246,11 @@ body:has(.cover) main { padding-top: 0; }
 @media (min-width: 960px) { .cover-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; } }
 .cover-card { display: block; height: 100%; padding: 14px 16px 8px; border: 1px solid var(--line); background: color-mix(in srgb, var(--sunk) 45%, transparent); color: inherit; text-decoration: none; }
 .cover-card:hover { border-color: var(--ink); }
+.cover-card { position: relative; }
+/* The card that was pressed, while its page is read: a quiet line running along its top. */
+.cover-opening { position: absolute; left: -1px; right: -1px; top: -1px; height: 2px; background: linear-gradient(90deg, transparent, var(--accent), transparent) 0 0 / 50% 100% no-repeat; animation: opening 1s linear infinite; }
+@keyframes opening { from { background-position: -100% 0; } to { background-position: 200% 0; } }
+.cover-card[aria-current] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .cover-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .cover-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .cover-card-head b { font: 600 24px/1.1 var(--serif); letter-spacing: -.01em; color: var(--ink); }
@@ -223,7 +259,30 @@ body:has(.cover) main { padding-top: 0; }
 .mini .chart-crowd-curve { stroke-width: 2; stroke-linejoin: round; }
 .mini-now { stroke: var(--accent); stroke-width: 1.5; }
 .mini-probe, .chart-probe { stroke: var(--ink); stroke-opacity: .5; stroke-width: 1; }
-.mini .mini-at, .chart .chart-read { fill: var(--ink); font-weight: 650; }
+.chart-even { stroke: var(--win); stroke-opacity: .8; stroke-width: 1; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
+.mini .mini-at { fill: var(--ink); font-weight: 650; }
+.mini .mini-spot { fill: var(--accent); font-weight: 650; }
+/* On a wide chart the reading and legend sit in its top right corner, where the odds are thin; pointers pass through to the chart. */
+@media (min-width: 700px) {
+  .distribution-legend { position: absolute; top: 0; right: 0; flex-direction: column; align-items: flex-end; gap: 4px; margin: 0; pointer-events: none; }
+  .distribution-legend .chart-read { margin: 0 0 4px; }
+  .distribution-legend .chart-note { flex-basis: auto; }
+  /* Swatches line up down the right edge, their words to the left. */
+  .distribution-legend > span { flex-direction: row-reverse; }
+  .distribution-legend > span::before { width: 20px; }
+  /* The key to the marks shows when the pointer rests on the chart and no curve is being dragged. */
+  .distribution-legend > span:not(.chart-note) { order: 1; opacity: 0; transition: opacity .2s ease; }
+  .chart-frame[data-dwell] .distribution-legend > span { opacity: 1; }
+}
+/* Narrow: the note takes the row above the reading and legend. */
+.chart-note { flex-basis: 100%; }
+.chart-read { margin-right: auto; color: var(--ink); font-weight: 650; font-size: 13px; font-variant-numeric: tabular-nums; }
+.other-dates { margin-block: 28px 20px; }
+.other-dates .cover-date { font-size: 18px; margin-bottom: 12px; }
+/* The chart above already says the price now, and the cards are narrower here. */
+/* Top right of a card: its facts, one to a line. */
+.cover-card-head i { display: block; font-style: normal; text-align: right; white-space: nowrap; line-height: 1.35; }
+.other-dates .cover-card-head b { font-size: 20px; }
 .cover-absent { margin: 18px 0 0; font-size: 13px; color: var(--muted); }
 .cover-absent a { color: var(--ink); text-underline-offset: 2px; }
 
@@ -234,7 +293,7 @@ body:has(.cover) main { padding-top: 0; }
 .ghost::after { content: ''; position: absolute; inset: 0; transform: translateX(-100%); animation: sheen 1.8s ease-in-out infinite;
   background: linear-gradient(100deg, transparent 30%, #fff7e680 50%, transparent 70%); }
 .ghost-bar, .ghost-word { display: inline-block; background: color-mix(in srgb, var(--line) 55%, transparent); }
-.ghost-word { width: 7.2em; height: .8em; vertical-align: baseline; }
+.ghost-word { width: 7.2em; height: .8em; vertical-align: baseline; margin-right: .1em; }
 .ghost-bell path { fill: color-mix(in srgb, var(--line) 45%, transparent); }
 .ghost-bell line { stroke: var(--line); vector-effect: non-scaling-stroke; }
 .ghost-chart { height: 380px; }
@@ -245,7 +304,7 @@ body:has(.cover) main { padding-top: 0; }
 .cover-grid > li, .cover-date, .cover-absent, .market, main > h1 { animation: arrive .45s ease both; }
 /* An arriving block is its own layer, so the headline's menus are lifted over the blocks that follow it. */
 .cover-date, main > h1 { position: relative; z-index: 2; }
-@media (prefers-reduced-motion: reduce) { .ghost::after { animation: none; } .cover-grid > li, .cover-date, .cover-absent, .market, main > h1 { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .ghost::after { animation: none; } .cover-opening { animation: none; background-size: 100% 100%; } .chart-layout[data-side] { transition: none; } .chart-layout[data-side] .trade { animation: none; } .cover-grid > li, .cover-date, .cover-absent, .market, main > h1 { animation: none; } }
 
 /* Your positions: each trade a ruled ledger in the order list's style, with its totals and Close in the heading row. */
 .site-link { font-size: 14px; color: var(--ink); text-underline-offset: 3px; }
@@ -267,6 +326,8 @@ body:has(.cover) main { padding-top: 0; }
 .positions td { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .positions :is(th, td):nth-child(n + 2) { text-align: right; }
 .positions td .quiet { padding: 4px 12px; font-size: 13px; }
+.positions tr:has(+ .positions-quoted) td { border-bottom: 0; }
+.positions .positions-quoted td { display: table-cell; padding-top: 0; text-align: right; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 640px) { .positions :is(th, td):nth-child(3), .positions :is(th, td):nth-child(4) { display: none; } }
 .positions-funds td:first-child { color: var(--muted); }

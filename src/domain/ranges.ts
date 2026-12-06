@@ -186,6 +186,13 @@ export function chanceEitherSide(ranges: readonly RangeBin[], shares: readonly n
   const above = smoothShareAtOrAbove(ranges, shares, curve.cdf, price)
   return { below: formatChance(1 - above), above: formatChance(above) }
 }
+/** The chance the price ends inside any of these stretches: by the market, and by a person's own curve when they have one. */
+export function chanceWithin(stretches: readonly { from: number | null; to: number | null }[], ranges: readonly RangeBin[], shares: readonly number[], curve: PriceCurve,
+  mine?: (price: number | null, open: number) => number): { market: string; mine?: string } {
+  const market = (price: number | null, open: number) => price === null ? open : smoothShareAtOrAbove(ranges, shares, curve.cdf, price)
+  const within = (above: typeof market) => formatChance(stretches.reduce((sum, stretch) => sum + above(stretch.from, 1) - above(stretch.to, 0), 0))
+  return { market: within(market), mine: mine && within(mine) }
+}
 /** The price the chart reads as an even chance either way, searched between two prices. */
 export function middlePrice(ranges: readonly RangeBin[], shares: readonly number[], curve: PriceCurve, low: number, high: number): number {
   for (let step = 0; step < 40; step++) {
@@ -209,16 +216,18 @@ export function densityLine(curve: PriceCurve, low: number, high: number): { low
 }
 
 /** What a chart of these shares draws: the price span, a bar per range, the fitted curve, and the tallest of them. */
-export function plotOf(ranges: readonly RangeBin[], shares: readonly number[]) {
+export function plotOf(ranges: readonly RangeBin[], shares: readonly number[], frame?: { low: number; high: number }) {
   const edges = rangeEdges(ranges), first = edges[0], last = edges[edges.length - 1]
   const fit = fitShares(ranges, shares), curve = fit && priceCurve(fit)
   // A price has no overflow bucket: its tails run on, down to zero and up without limit. With a curve the axis follows
   // them past the outermost strikes; without one the tails have no shape to draw and stay off the plot.
   const reach = (last - first) * TAIL_REACH
-  // Snapped outward to a twentieth of the strike span, so the axis holds still while a live curve breathes.
+  // Snapped outward to a twentieth of the strike span, so the axis holds still while a live curve breathes, and always
+  // at least one such step past the outermost strikes, so each tail has room for its bar.
   const step = (last - first) / 20
-  const low = curve ? Math.max(0, first - reach, Math.floor(Math.min(first, curve.quantile(TAIL_CHANCE)) / step) * step) : first
-  const high = curve ? Math.min(last + reach, Math.ceil(Math.max(last, curve.quantile(1 - TAIL_CHANCE)) / step) * step) : last
+  // A live chart passes the frame of its first curve back in, so the axis and its labels do not move at all, even on a tick no curve fits.
+  const low = frame ? frame.low : curve ? Math.max(0, first - reach, Math.floor(Math.min(first - step, curve.quantile(TAIL_CHANCE)) / step) * step) : first
+  const high = frame ? frame.high : curve ? Math.min(last + reach, Math.ceil(Math.max(last + step, curve.quantile(1 - TAIL_CHANCE)) / step) * step) : last
   // A tail bar spreads the part of the tail's exact share that the curve places on the plot.
   const bars = ranges.flatMap((range, index) => {
     const from = range.lower ?? low, to = range.upper ?? high

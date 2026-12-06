@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
-import { change, costNow, decompose, holding, prepare, sharesFromHeld, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type HeldLeg, type Knot } from '@/domain/orders'
+import { describe, expect, it, vi } from 'vitest'
+import { cached } from '@/lib/derive'
+import { worstAtExpiry, change, costNow, partOf, decompose, holding, prepare, sharesFromHeld, SLIPPAGE, targetAtStrikes, volAtPrice, type BookOption, type HeldLeg, type Knot } from '@/domain/orders'
 import { byOrderliness, impliedDistribution, normalCdf, sharesWithBids, type OptionQuote } from '@/domain/implied'
-import { CURVE_TOLERANCE, curveFromShares, curveGap, fitShares, LOOSEST_CURVE, lean, middlePrice, movedShareAtOrAbove, peak, tilt, priceCurve, rangeEdges, rangesFromBoundaries, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
-import { parseChain, parseExpiries } from '@/lib/derive-wire'
+import { chanceWithin, CURVE_TOLERANCE, curveFromShares, curveGap, fitShares, LOOSEST_CURVE, lean, middlePrice, movedShareAtOrAbove, peak, tilt, priceCurve, rangeEdges, rangesFromBoundaries, reshape, shareAtOrAbove, smoothShareAtOrAbove } from '@/domain/ranges'
+import { depth, parseChain, parseExpiries } from '@/lib/derive-wire'
 
 const flat = (strikes: number[], iv: number): OptionQuote[] => strikes.map(strike => ({ strike, type: 'C', bidIv: iv - .01, askIv: iv + .01, markIv: iv }))
 
@@ -131,6 +132,15 @@ describe('a live Derive chain (ETH, 25 Dec 2026, read 2026-12-04)', () => {
     expect(after.cdf(1e6)).toBeGreaterThan(.999)
   })
 
+  it('gives the chance of ending inside a trade\'s winning stretches', () => {
+    const market = priceCurve(fitShares(result.ranges, result.shares)!)
+    const above = (price: number) => smoothShareAtOrAbove(result.ranges, result.shares, market.cdf, price)
+    const pct = (share: number) => `${Math.round(share * 100)}%`
+    expect(chanceWithin([{ from: 1600, to: null }], result.ranges, result.shares, market).market).toBe(pct(above(1600)))
+    expect(chanceWithin([{ from: null, to: 1000 }, { from: 1300, to: 1600 }], result.ranges, result.shares, market).market).toBe(pct(1 - above(1000) + above(1300) - above(1600)))
+    expect(chanceWithin([{ from: 1300, to: null }], result.ranges, result.shares, market, (price, open) => price === null ? open : .25)).toMatchObject({ mine: '25%' })
+  })
+
   it('answers for a moved shape as one distribution, equal to the market when untouched', () => {
     const fit = fitShares(result.ranges, result.shares)!, market = priceCurve(fit)
     const prices = [600, 1000, 1300, 1550, 1600, 1900, 2400]
@@ -222,6 +232,7 @@ describe('prepared orders', () => {
     if (!('legs' in taken)) throw new Error(taken.refused)
     expect(taken.cost).toBeLessThanOrEqual(500)
     expect(taken.cost).toBeGreaterThan(470)
+    for (const price of [700, 1000, 1300]) expect(taken.legs.reduce((sum, leg) => sum + partOf(leg)(price), 0)).toBeCloseTo(taken.pnl(price), 6)
     expect(taken.cost).toBeCloseTo(taken.premium + taken.fees, 9)
     expect(taken.maxLoss).toBeCloseTo(taken.cost, 6)
     expect(taken.legs.some(leg => leg.side === 'sell')).toBe(true)
@@ -385,3 +396,44 @@ it('approximates a ragged book with a curve, never further than the loose limit'
   }
 })
 
+
+describe('depth', () => {
+  it('prices open interest at the asset price and adds up the day\'s trading', () => {
+    expect(depth({ a: { I: '2000', stats: { oi: '10', v: '5000' } }, b: { I: '2000', stats: { oi: '5', v: '1000' } }, c: { I: '2000' } }))
+      .toEqual({ open: '$30K', traded: '$6K' })
+  })
+})
+
+describe('cached', () => {
+  it('answers a stale read at once, refreshes behind it, and keeps the old value when the refresh fails', async () => {
+    vi.useFakeTimers()
+    try {
+      let reads = 0, fail = false
+      const read = () => cached('test', 1_000, 10_000, async () => { reads++; if (fail) throw new Error('down'); return reads })
+      expect(await read()).toBe(1)
+      expect(await read()).toBe(1)
+      expect(reads).toBe(1)
+      vi.advanceTimersByTime(2_000)
+      expect(await read()).toBe(1)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(reads).toBe(2)
+      expect(await read()).toBe(2)
+      fail = true
+      vi.advanceTimersByTime(2_000)
+      expect(await read()).toBe(2)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await read()).toBe(2)
+      vi.advanceTimersByTime(20_000)
+      await expect(read()).rejects.toThrow('down')
+    } finally { vi.useRealTimers() }
+  })
+})
+
+describe('worstAtExpiry', () => {
+  it('is zero for bought options, the gap for a sold spread, and without limit for an uncovered sold call', () => {
+    expect(worstAtExpiry([{ type: 'C', strike: 100, amount: 2 }, { type: 'P', strike: 90, amount: 1 }])).toBe(0)
+    expect(worstAtExpiry([{ type: 'C', strike: 100, amount: -1 }, { type: 'C', strike: 110, amount: 1 }])).toBe(-10)
+    expect(worstAtExpiry([{ type: 'P', strike: 100, amount: -1 }])).toBe(-100)
+    expect(worstAtExpiry([{ type: 'C', strike: 100, amount: 1 }, { type: 'C', strike: 110, amount: -2 }])).toBe(-Infinity)
+  })
+})

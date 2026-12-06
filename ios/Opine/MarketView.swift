@@ -40,6 +40,15 @@ public final class MarketViewModel: ObservableObject {
     /// it was when the gesture began, and the live picture returns when
     /// the hand lets go.
     @Published public private(set) var shaping = false
+    /// The price under the finger, shared by the distribution chart and
+    /// the P&L chart: one line, read and moved by both.
+    @Published public private(set) var probe: Double?
+    /// The chance the prepared trade ends in profit, by the market and
+    /// by the user's curve.
+    @Published public private(set) var chance: (market: String, mine: String?)?
+    /// The chart's price span, fixed by the first curve over these
+    /// strikes: live ticks reshape the curve inside it.
+    @Published public private(set) var frame: (low: Double, high: Double)?
 
     private let client = DeriveClient.shared
     private var socket: LiveSocket?
@@ -91,6 +100,8 @@ public final class MarketViewModel: ObservableObject {
         chain = nil
         band = nil
         edges = nil
+        frame = nil
+        probe = nil
         setMine(nil)
         amount = "100"
         mode = .take
@@ -104,6 +115,8 @@ public final class MarketViewModel: ObservableObject {
         chain = nil
         band = nil
         edges = nil
+        frame = nil
+        probe = nil
         setMine(nil)
         amount = "100"
         mode = .take
@@ -116,6 +129,10 @@ public final class MarketViewModel: ObservableObject {
         // keep them, so the axis does not jump.
         let implied = try impliedDistribution(chain)
         edges = rangeEdges(implied.ranges)
+        // The first curve fixes the price span; live ticks reshape the
+        // curve inside it, and the trade panel reads the same span.
+        let plot = plotOf(implied.ranges, implied.shares)
+        frame = (low: plot.low, high: plot.high)
         self.chain = chain
         self.implied = implied
         marketFit = fitShares(implied.ranges, implied.shares)
@@ -190,10 +207,16 @@ public final class MarketViewModel: ObservableObject {
             prepared = nil
             afterShares = nil
             liveCost = nil
+            chance = nil
         } else if !shaping {
             prepareTrade()
             startRequoteTimer()
         }
+    }
+
+    /// Move the price line both charts share.
+    public func setProbe(_ next: Double?) {
+        probe = next
     }
 
     public func setAmount(_ text: String) {
@@ -260,6 +283,7 @@ public final class MarketViewModel: ObservableObject {
             prepared = nil
             afterShares = nil
             liveCost = nil
+            chance = nil
             return
         }
         let user = priceCurve(mine)
@@ -271,6 +295,18 @@ public final class MarketViewModel: ObservableObject {
             amount: sized, mode: mode,
             limit: { option in restLimit(option, user, market, specs.tick) })
         prepared = result
+        // The chance the trade ends in profit: by the market, and by the
+        // user's curve through the same "You say X% above" path the chart
+        // reads. Nil with no prepared trade.
+        if let ready = result.prepared {
+            let mineAbove: (Double?, Double) -> Double = { price, open in
+                guard let price else { return open }
+                return movedShareAtOrAbove(implied.ranges, implied.shares, market, user, price)
+            }
+            chance = chanceWithin(ready.regions, implied.ranges, implied.shares, market, mineAbove)
+        } else {
+            chance = nil
+        }
         if mode == .rest, let ready = result.prepared {
             let bids = ready.legs.map { leg in
                 (leg.option.name ?? "", volAtPrice(leg.option, leg.price, chain.forward, chain.years))
@@ -356,6 +392,9 @@ public struct MarketView: View {
                     band: viewModel.band, now: chain.spot == 0 ? nil : chain.spot,
                     mine: viewModel.mine, marketFit: viewModel.marketFit,
                     after: viewModel.afterShares,
+                    probe: viewModel.probe, onProbe: { viewModel.setProbe($0) },
+                    frame: viewModel.frame,
+                    regions: viewModel.prepared?.prepared?.regions,
                     onMine: { viewModel.setMine($0) },
                     onShapingChanged: { shaping in
                         if shaping { viewModel.beginShaping() } else { viewModel.endShaping() }
@@ -394,9 +433,11 @@ public struct MarketView: View {
                         mode: viewModel.mode,
                         onMode: { viewModel.setMode($0) },
                         tick: viewModel.specs?.tick ?? 0.01,
-                        low: viewModel.implied.map { plotOf($0.ranges, $0.shares).low } ?? 0,
-                        high: viewModel.implied.map { plotOf($0.ranges, $0.shares).high } ?? 1,
+                        low: viewModel.frame?.low ?? 0,
+                        high: viewModel.frame?.high ?? 1,
                         now: viewModel.chain?.spot,
+                        probe: viewModel.probe, onProbe: { viewModel.setProbe($0) },
+                        chance: viewModel.chance,
                         onRequote: { viewModel.requote() }
                     )
                 }

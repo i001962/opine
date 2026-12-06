@@ -14,3 +14,11 @@ jango: "at no point should a drag cause the graph to jump". Three things I had b
 ## No native select anywhere on this site (jango, 2026-12-04, third time)
 
 I used a styled native `<select>` for Take now / Rest after jango had already rejected native selects twice in the headline. The closed control looked right, the open menu is the OS's and landed off to the side at the wrong size. Rule for Probility: every dropdown is `src/components/Pick.tsx`. I cannot see a native menu in Playwright, which is itself the signal not to ship one.
+
+## Do not replace a liked interaction to make room for a new one (jango, 2026-12-05)
+
+To let the profit chart be shaped, I replaced the curve gestures with a brush. jango: "i really dont like this brush method. the curve was better before." A tester had praised the gestures an hour earlier, and I had named the feel as the risk myself.
+
+- A new capability goes on top of an interaction people like, never in its place. Ask "can the old gesture stay exactly as it is?" first, and only offer a replacement when the answer is no.
+- When I name a risk in my own proposal, the first thing built is the smallest thing that tests that risk, on a branch, before anything depends on it. (This part went right: main was never touched.)
+- Before designing a control that edits an output (the profit line), check that the output is a faithful image of the input. Here it is not: `prepare` keeps at most six orders, so the line is a summary and a drag on it can be dropped.

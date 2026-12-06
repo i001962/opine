@@ -4,6 +4,10 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
+# Next bakes NEXT_PUBLIC_ values into the pages at build time, and a Docker build only sees a Railway variable that is
+# declared here. Unset, trading stays off.
+ARG NEXT_PUBLIC_TRADING
+ENV NEXT_PUBLIC_TRADING=$NEXT_PUBLIC_TRADING
 RUN npm run build
 
 # ponytail: the whole build tree is copied, dev dependencies included; a standalone output if image size ever matters.

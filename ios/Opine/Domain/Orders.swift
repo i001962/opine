@@ -164,6 +164,14 @@ public func intrinsic(_ type: OptionType, _ strike: Double, _ price: Double) -> 
     max(0, type == .call ? price - strike : strike - price)
 }
 
+/// One order's own profit at a price at expiry, its premium and fee included. The orders' parts add up to the whole trade's.
+public func partOf(_ leg: Leg) -> @Sendable (Double) -> Double {
+    let signedAmount = (leg.side == .buy ? 1 : -1) * leg.amount
+    return { price in
+        signedAmount * (intrinsic(leg.option.type, leg.option.strike, price) - leg.price) - leg.fee
+    }
+}
+
 /// The target payoff at each strike, from the two fitted curves: how much more likely the user's curve says that
 /// price is than the market's does. The least-favoured strike is set to zero, so the stake is spread along the
 /// disagreement — not all of it on one range.

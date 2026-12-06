@@ -14,11 +14,18 @@ const YEAR_MS = 365 * 24 * 60 * 60 * 1000
 /** `date` is Derive's YYYYMMDD expiry code; `at` is the settlement time in unix seconds. */
 export type Expiry = { date: string; at: number }
 /** A settlement date as the site writes it, in UTC. */
+/** How long until a moment, as the headline says it: "13 days", or hours inside the last day. */
+export function until(at: number, nowMs: number): string {
+  const hours = Math.max(1, Math.round((at * 1000 - nowMs) / 3_600_000)), days = Math.round(hours / 24)
+  return hours < 24 ? `${hours} hour${hours === 1 ? '' : 's'}` : `${days} day${days === 1 ? '' : 's'}`
+}
+/** The server's clock, read once per render of a server component, which renders once. */
+export const serverNow = () => Date.now()
 export const fullDay = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
 
 /** The ticker fields this app reads. Derive sends numbers as strings. */
 /** `b` and `a` are the best bid and ask prices, `B` and `A` their sizes, `M` the mark price. */
-export type Ticker = { t?: number; I?: string; b?: string; B?: string; a?: string; A?: string; M?: string; option_pricing?: { i?: string; bi?: string; ai?: string; f?: string } | null }
+export type Ticker = { t?: number; I?: string; b?: string; B?: string; a?: string; A?: string; M?: string; option_pricing?: { i?: string; bi?: string; ai?: string; f?: string } | null; stats?: { oi?: string; v?: string } | null }
 export type Tickers = Record<string, Ticker>
 
 export type Instrument = { instrument_name: string; is_active: boolean; option_details: { expiry: number }
@@ -45,11 +52,24 @@ export function parseExpiries(instruments: readonly Instrument[], nowMs: number)
 
 /** Keeps only the fields read here, so the page carries a few kilobytes instead of the whole response. */
 export function slim(tickers: Tickers): Tickers {
-  return Object.fromEntries(Object.entries(tickers ?? {}).map(([name, { t, I, b, B, a, A, M, option_pricing: p }]) =>
-    [name, { t, I, b, B, a, A, M, option_pricing: p ? { i: p.i, bi: p.bi, ai: p.ai, f: p.f } : null }]))
+  return Object.fromEntries(Object.entries(tickers ?? {}).map(([name, { t, I, b, B, a, A, M, option_pricing: p, stats }]) =>
+    [name, { t, I, b, B, a, A, M, option_pricing: p ? { i: p.i, bi: p.bi, ai: p.ai, f: p.f } : null, stats: stats ? { oi: stats.oi, v: stats.v } : null }]))
 }
 
 /** The socket channel that pushes one instrument's ticker about once a second. */
+const compact = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumSignificantDigits: 2 })
+/**
+ * How much money stands behind one date's odds, in dollars: `open` is the options still held (Derive counts them in
+ * units of the asset, priced here at the asset's price now), `traded` is what changed hands in the last 24 hours.
+ */
+export function depth(tickers: Tickers): { open: string; traded: string } {
+  let open = 0, traded = 0
+  for (const ticker of Object.values(tickers)) {
+    open += (Number(ticker.stats?.oi) || 0) * (Number(ticker.I) || 0)
+    traded += Number(ticker.stats?.v) || 0
+  }
+  return { open: compact.format(open), traded: compact.format(traded) }
+}
 export const tickerChannel = (instrument: string) => `ticker_slim.${instrument}.1000`
 
 /** A missing or unparsable number becomes 0, which the domain treats as absent. */
