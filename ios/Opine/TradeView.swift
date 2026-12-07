@@ -44,6 +44,11 @@ public struct TradeView: View {
     /// P&L chart.
     @State private var pointed: String?
 
+    /// Whether the final button was pressed: the "Trading is not
+    /// connected yet. Nothing was sent." note shows instead of the live
+    /// price line, until the amount or mode changes.
+    @State private var pressed = false
+
     public init(prepared: PrepareResult?, liveCost: Double? = nil,
                 amount: String, onAmount: @escaping (String) -> Void,
                 mode: TradeMode, onMode: @escaping (TradeMode) -> Void,
